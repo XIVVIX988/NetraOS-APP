@@ -5728,13 +5728,8 @@ const statsIcons = {
   target: '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8.5"/><circle cx="12" cy="12" r="4.5"/><path d="M12 12h.01"/></svg>',
   coin: '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8.5"/><path d="M9.600 9h3.400a1.900 1.900 0 0 1 0 3.800H9.600m0 0h3.800a1.900 1.900 0 0 1 0 3.800H9.600"/></svg>',
   trend: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="m4 17 5-5 4 3 7-8"/><path d="M15 7h5v5"/></svg>',
-  bulb: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 18h6M10 21h4M12 3a6 6 0 0 0-3.500 10.900c.6.500 1 1.200 1 2V16h5v-.100c0-.800.400-1.500 1-2A6 6 0 0 0 12 3Z"/></svg>',
   chevron: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg>'
 };
-
-function statsInsightCard(view, monthlySeries, netWorth) {
-  return `<aside class="stats-key-insight stats-key-insight-inline"><span class="stats-key-insight-icon" aria-hidden="true">${statsIcons.bulb}</span><div><strong>Key Insight</strong><p>${escapeHTML(getStatsMobileInsight(view, monthlySeries, netWorth))}</p></div></aside>`;
-}
 
 function renderStatsTrend(view, months, currentNetWorth) {
   if (view === "savings") {
@@ -5814,29 +5809,6 @@ function renderStatsTrend(view, months, currentNetWorth) {
   return `<svg class="stats-trend-chart${view === "net-worth" ? " is-net-worth" : ""}" viewBox="0 0 ${width} ${height}" role="img" aria-label="${aria}">${grid}${content}${monthLabels}</svg>`;
 }
 
-function getStatsMobileInsight(view, months, currentNetWorth) {
-  const current = months.at(-1);
-  const previous = months.at(-2);
-  if (view === "cash-flow") {
-    if (!current || !previous || previous.spending <= 0) return "Add spending records to see how this month compares.";
-    const delta = (current.spending - previous.spending) / previous.spending * 100;
-    if (Math.abs(delta) < 0.5) return "Your spending is about the same as last month.";
-    return `Spending is ${delta < 0 ? "down" : "up"} ${Math.abs(delta).toFixed(0)}% compared with last month.`;
-  }
-  if (view === "savings") {
-    if (!current) return "Add income and spending records to track your savings rate.";
-    if (current.saved < 0) return `You spent ${formatKsh(Math.abs(current.saved))} more than your income this month.`;
-    return `${formatKsh(current.saved)} saved this month from ${formatKsh(current.income)} income.`;
-  }
-  const snapshots = getStatsNetWorthSnapshots(currentNetWorth);
-  const latest = snapshots.at(-1);
-  const prior = snapshots.at(-2);
-  if (!latest) return "Add assets and liabilities in Inventory to track your net worth.";
-  if (!prior) return `Your latest recorded net worth is ${formatKsh(latest.value)}.`;
-  const change = latest.value - prior.value;
-  return `Net worth ${change < 0 ? "decreased" : change > 0 ? "increased" : "held steady"} by ${formatKsh(Math.abs(change))} since the previous snapshot.`;
-}
-
 function renderStatsPage() {
   const inventory = getInventoryEntries();
   const power = getPowerUpData();
@@ -5903,21 +5875,17 @@ function renderStatsPage() {
           <article id="stats-panel-cash-flow" role="tabpanel" class="panel stats-primary-panel stats-cashflow-panel ${statsMobileView === "cash-flow" ? "is-mobile-active" : ""}">
             <div class="stats-chart-heading"><div class="stats-chart-title"><span class="stats-chart-icon" aria-hidden="true">${statsIcons.bars}</span><h2>Monthly Cash Flow</h2></div>${cashFlowLegend}</div>
             ${renderStatsTrend("cash-flow", monthlySeries, balance.netWorth)}
-            ${statsInsightCard("cash-flow", monthlySeries, balance.netWorth)}
           </article>
           <article id="stats-panel-savings" role="tabpanel" class="panel stats-primary-panel stats-secondary-chart stats-savings-panel ${statsMobileView === "savings" ? "is-mobile-active" : ""}">
             <div class="stats-chart-heading"><div class="stats-chart-title"><span class="stats-chart-icon" aria-hidden="true">${statsIcons.coin}</span><h2>Savings Rate</h2></div></div>
             ${renderStatsTrend("savings", monthlySeries, balance.netWorth)}
-            ${statsInsightCard("savings", monthlySeries, balance.netWorth)}
           </article>
           <article id="stats-panel-net-worth" role="tabpanel" class="panel stats-primary-panel stats-secondary-chart stats-net-worth-panel ${statsMobileView === "net-worth" ? "is-mobile-active" : ""}">
             <div class="stats-chart-heading"><div class="stats-chart-title"><span class="stats-chart-icon" aria-hidden="true">${statsIcons.trend}</span><h2>Net Worth Trend</h2></div></div>
             ${renderStatsTrend("net-worth", monthlySeries, balance.netWorth)}
-            ${statsInsightCard("net-worth", monthlySeries, balance.netWorth)}
           </article>
         </div>
       </section>
-      <aside class="stats-key-insight stats-key-insight-standalone"><span class="stats-key-insight-icon" aria-hidden="true">✦</span><div><strong>Key Insight</strong><p>${escapeHTML(getStatsMobileInsight(statsMobileView, monthlySeries, balance.netWorth))}</p></div></aside>
       <details class="stats-more-insights" ${statsMoreInsightsOpen ? "open" : ""}>
         <summary class="stats-more-heading"><span class="stats-more-icon" aria-hidden="true">${statsIcons.bars}</span><div><h2>More insights</h2><p>Supporting details for your budget, assets, and goals.</p></div><span class="stats-more-chevron" aria-hidden="true"></span></summary>
         <section class="stats-panels">

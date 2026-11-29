@@ -17044,3 +17044,14 @@ html body .app-shell.app-shell.theme-dark #page-content .stats-page { --son: #10
   html body .app-shell.app-shell #page-content .stats-page .inventory-heading .welcome-sub { margin-top: 0; align-self: center; }
   html body .app-shell.app-shell #page-content .stats-page .inventory-heading { align-items: center; }
 }
+
+/* ===== Stats > Savings: the ring and its text stay inside the chart ===== */
+html body .app-shell.app-shell .stats-savings-view { flex-wrap: wrap; justify-content: center; gap: 14px 24px; min-height: 0; padding: 8px 4px 4px; text-align: center; overflow: hidden; }
+html body .app-shell.app-shell .stats-savings-gauge { position: relative; flex: 0 0 auto; width: 132px; height: 132px; background: conic-gradient(var(--green) var(--savings-progress), color-mix(in srgb, var(--green) 14%, transparent) 0) !important; }
+html body .app-shell.app-shell .stats-savings-gauge > div { width: 100px; height: 100px; gap: 2px; padding: 0 6px; box-sizing: border-box; overflow: hidden; background: var(--fx-card, #fffdf7) !important; text-align: center; }
+html body .app-shell.app-shell.theme-dark .stats-savings-gauge > div { background: var(--fx-card, #1a231f) !important; }
+html body .app-shell.app-shell .stats-savings-gauge strong { max-width: 100%; color: var(--fx-ink, #20372b); font: 800 24px/1 var(--display, Inter, sans-serif); letter-spacing: -.02em; }
+html body .app-shell.app-shell .stats-savings-gauge span { max-width: 100%; color: var(--fx-muted, #87938a); font: 700 8.5px/1.15 var(--sans, Inter, sans-serif); letter-spacing: .04em; text-align: center; white-space: normal; overflow-wrap: anywhere; }
+html body .app-shell.app-shell .stats-savings-copy { min-width: 0; max-width: 100%; justify-items: center; text-align: center; }
+html body .app-shell.app-shell .stats-savings-copy > strong { max-width: 100%; color: var(--fx-ink, #20372b); font: 700 15px/1.3 var(--display, Inter, sans-serif); overflow-wrap: anywhere; }
+html body .app-shell.app-shell .stats-savings-comparison { font-size: 12.5px; line-height: 1.35; overflow-wrap: anywhere; }
