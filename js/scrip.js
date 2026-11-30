@@ -3531,7 +3531,7 @@ function updateDashboardQuests() {
 }
 
 function updateDashboardOnboarding() {
-  try { notifyIncomingIncomeSources(); } catch { /* The alert is a nice-to-have. */ }
+  try { notifyIncomingIncomeSources(); notifyNextMonthIncome(); } catch { /* The alerts are a nice-to-have. */ }
   const card = document.querySelector("[data-onboarding]");
   if (!card) return;
   const inventory = getInventoryEntries();
@@ -3661,6 +3661,14 @@ function updateDashboardFinancialInsight(stepState, quests = getQuests()) {
   if (balances.assets > 0 && balances.liabilities > 0 && balances.assets >= balances.liabilities) {
     add("Inventory", "Review balances", "Assets outweigh debts", `Assets cover your liabilities ${(balances.assets / balances.liabilities).toFixed(1)}×.`);
   }
+  try {
+    const endOfMonth = new Date(new Date().getFullYear(), new Date().getMonth() + 1, 0).getDate() - new Date().getDate();
+    const nextPlan = endOfMonth <= 10 ? getNextMonthIncomePlan() : null;
+    if (nextPlan) {
+      const text = nextMonthIncomeText(nextPlan);
+      add("Power-Up", "Open income calendar", text.title, text.advice);
+    }
+  } catch { /* The next-month heads-up is optional. */ }
   const largestAsset = getInventoryEntries().filter(item => item.type === "asset").sort((a, b) => Number(b.amount) - Number(a.amount))[0];
   if (largestAsset && balances.assets > 0) {
     add("Inventory", "Review balances", `Largest asset: ${largestAsset.name}`, `${formatKsh(Number(largestAsset.amount))} · ${Math.round(Number(largestAsset.amount) / balances.assets * 100)}% of your assets.`);
@@ -5364,7 +5372,7 @@ function openPowerUpDialog(kind, editId = null, preset = {}) {
     }
 
     const totalsAfterUpdate = getPowerUpTotals();
-    if (isIncome && !isReceivedIncome) notifyIncomingIncomeSources();
+    if (isIncome && !isReceivedIncome) { notifyIncomingIncomeSources(); notifyNextMonthIncome(); }
     const salaryAdded = isIncome && !isReceivedIncome && savedEntry.category === "Salary" && Number(amount) > 0 && !editing;
     if (salaryAdded) {
       const payday = Number(getStoredSettings().paydayAnchorDay) || 1;
@@ -7034,6 +7042,69 @@ function createInAppNotification({ title, body, page = "Power-Up", actionLabel =
   });
   saveInAppNotifications(items);
   if (document.querySelector(".notification-center")) renderNotificationCenter();
+}
+
+// What next month looks like: expected income from the income calendar, set against the
+// budget (or recent spending) and the monthly pace your goals need.
+function getNextMonthIncomePlan() {
+  const today = new Date();
+  const next = new Date(today.getFullYear(), today.getMonth() + 1, 1, 12);
+  const nextKey = monthKey(next);
+  const power = getPowerUpData();
+  const sources = power.incomes.filter(item => incomeExpectedInMonth(item, nextKey));
+  const income = sources.reduce((sum, item) => sum + Number(item.amount || 0), 0);
+  if (income <= 0) return null;
+  const budgetNext = budgetTotalForMonth(power.budgets, nextKey);
+  const needs = budgetNext > 0 ? budgetNext : actualSpendingForMonth(power.spending, monthKey(today));
+  const engine = getMilestonesEngine(getQuests());
+  const goals = Math.ceil(engine.monthly || 0);
+  const room = income - needs;
+  const goalShare = Math.max(0, Math.min(goals, room));
+  return {
+    nextKey,
+    monthName: next.toLocaleDateString(undefined, { month: "long" }),
+    income,
+    sources,
+    needs,
+    usedBudget: budgetNext > 0,
+    room,
+    goalShare,
+    buffer: Math.max(0, room - goalShare),
+    topName: engine.top?.name || ""
+  };
+}
+
+function nextMonthIncomeText(plan) {
+  const names = plan.sources.slice(0, 3).map(item => item.name).join(", ") + (plan.sources.length > 3 ? ` and ${plan.sources.length - 3} more` : "");
+  const base = plan.usedBudget ? "your budget" : "your usual spending";
+  let advice;
+  if (plan.needs <= 0) {
+    advice = "Add a budget in Power-Up and we’ll show you how to split it.";
+  } else if (plan.room < 0) {
+    advice = `That’s ${formatKsh(-plan.room)} short of ${base} (${formatKsh(plan.needs)}). Trim a budget line or plan some extra income.`;
+  } else {
+    advice = `A simple plan: ${formatKsh(plan.needs)} for ${base}${plan.goalShare > 0 ? `, ${formatKsh(plan.goalShare)} toward your goals${plan.topName ? ` (start with ${plan.topName})` : ""}` : ""}${plan.buffer > 0 ? `, and keep ${formatKsh(plan.buffer)} as a buffer` : ""}.`;
+  }
+  return { title: `${formatKsh(plan.income)} expected in ${plan.monthName}`, body: `From ${names}. ${advice}`, advice };
+}
+
+// In the last week of the month, tell the user what is coming next month and how to plan it.
+function notifyNextMonthIncome() {
+  const today = new Date();
+  const daysLeft = new Date(today.getFullYear(), today.getMonth() + 1, 0).getDate() - today.getDate();
+  if (daysLeft > 7) return;
+  const plan = getNextMonthIncomePlan();
+  if (!plan) return;
+  const text = nextMonthIncomeText(plan);
+  createInAppNotification({
+    title: text.title,
+    body: text.body,
+    page: "Power-Up",
+    actionLabel: "Open income calendar",
+    actionTarget: "Power-Up:income",
+    dedupeKey: `next-month-income:${plan.nextKey}:${Math.round(plan.income)}`,
+    preference: "monthlyReminders"
+  });
 }
 
 function notifyIncomingIncomeSources() {
