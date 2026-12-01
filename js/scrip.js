@@ -4293,9 +4293,9 @@ function updateNetWorthCardMeta(card, currentValue, snapshots) {
       text = `No change ${since}`;
     } else {
       direction = delta > 0 ? "up" : "down";
-      text = before > 0
-        ? `${(Math.abs(delta) / before * 100).toFixed(1)}% ${since}`
-        : `${formatKsh(Math.abs(delta))} ${since}`;
+      text = before !== 0
+        ? `${(Math.abs(delta) / Math.abs(before) * 100).toFixed(1)}% ${since}`
+        : `${delta > 0 ? "Up" : "Down"} from KSh 0 ${since.replace(/^from /, "")}`;
     }
   }
   if (changeNode) changeNode.dataset.direction = direction;
@@ -4340,7 +4340,7 @@ function setKpiTrend(card, currentValue, previousValue) {
   const percent = difference / Math.abs(previous) * 100;
   trend.dataset.direction = difference > 0 ? "up" : difference < 0 ? "down" : "flat";
   value.textContent = `${difference > 0 ? "+" : ""}${percent.toFixed(1)}%`;
-  if (arrow) arrow.textContent = difference > 0 ? "↗" : difference < 0 ? "↘" : "→";
+  if (arrow) arrow.textContent = difference > 0 ? "↑" : difference < 0 ? "↓" : "–";
 }
 
 function updateDashboardPowerUpSummary() {

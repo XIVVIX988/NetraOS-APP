@@ -16355,7 +16355,7 @@ html body .app-shell.app-shell #page-content .power-page {
 
 /* ===== Settings revamp: grouped cards, switch toggles, theme tiles, black dark mode (Nov 2026) ===== */
 /* Page colours: soft grouped look in light mode, near-black cards in dark mode */
-.app-shell:not(.theme-dark):has(.settings-page) { --fx-bg: #f3f4f8; --fx-card: #ffffff; --fx-line: rgba(22, 26, 44, .08); --fx-shadow: 0 1px 2px rgba(22, 26, 44, .04); }
+.app-shell:not(.theme-dark):has(.settings-page) { --fx-card: #fffdf7; --fx-line: rgba(22, 26, 44, .08); --fx-shadow: 0 1px 2px rgba(22, 26, 44, .04); }
 .app-shell.theme-dark[data-accent]:has(.settings-page), .app-shell.theme-dark:has(.settings-page) {
   --fx-bg: #000000; --fx-card: #1c1c1e; --fx-ink: #ffffff; --fx-muted: #98989f; --fx-line: rgba(255, 255, 255, .09); --fx-shadow: none;
   background: #000000;
@@ -17119,3 +17119,35 @@ html body:not(.theme-dark) .security-lock-card, html body:not(.theme-dark) .secu
   html body .app-shell:not(.theme-dark):has(.inventory-page)::before, html body .app-shell:not(.theme-dark):has(.inventory-page)::after { display: block !important; }
   html body .app-shell.app-shell:not(.theme-dark):has(.inventory-page) :is(.main-panel, .content, #page-content) { background: transparent !important; }
 }
+
+/* ===== Off-white everywhere in light mode: dashboard shortcuts, recent transactions, Inventory, Settings ===== */
+html body:not(.theme-dark) .app-shell .dashboard-shortcuts > button,
+html body:not(.theme-dark) .app-shell .dashboard-recent-panel,
+html body:not(.theme-dark) .app-shell .dashboard-recent-list { background: #fffdf7 !important; }
+html body:not(.theme-dark) .app-shell.app-shell .inventory-page :is(.panel, .inventory-accounts, .inventory-account-row, .inventory-summary-card, .isc-shape, .inventory-empty, .inventory-account-list) { background: #fffdf7 !important; }
+html body:not(.theme-dark) .app-shell.app-shell .settings-page :is(.settings-panel, .settings-menu-card, .settings-pin-card, .settings-relief-card, .settings-field select, .money-input, .settings-profile-panel) { background: #fffdf7 !important; }
+
+/* ===== Quick overview arrows: straight up (green) or straight down (red) ===== */
+html body .app-shell.app-shell .kpi-card .kpi-trend[data-direction="up"] { color: #0b8a4f; }
+html body .app-shell.app-shell .kpi-card .kpi-trend[data-direction="down"] { color: #d4343b; }
+html body .app-shell.app-shell.theme-dark .kpi-card .kpi-trend[data-direction="up"] { color: #58d6a0; }
+html body .app-shell.app-shell.theme-dark .kpi-card .kpi-trend[data-direction="down"] { color: #ff8a80; }
+html body .app-shell.app-shell .kpi-card .kpi-trend-arrow { font-size: 15px; font-weight: 800; }
+
+/* ===== Inventory and Quests filters: the same rounded tab bar as the Stats tabs ===== */
+html body .app-shell.app-shell #page-content :is(.inventory-page .inventory-filters, .quests-page .quest-filters) {
+  display: grid !important; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 4px !important;
+  margin: 0 0 6px !important; padding: 5px !important;
+  border: 1px solid var(--fx-line, #e6e8f0) !important; border-radius: 999px !important;
+  background: color-mix(in srgb, var(--fx-ink, #171b3a) 5%, var(--fx-card, #fffdf7)) !important; box-shadow: none !important;
+}
+html body .app-shell.app-shell #page-content :is(.inventory-page .inventory-filter, .quests-page .quest-filter) {
+  display: inline-flex !important; align-items: center; justify-content: center; gap: 4px;
+  min-height: 44px; padding: 0 8px !important;
+  border: 0 !important; border-radius: 999px !important; background: transparent !important; box-shadow: none !important;
+  color: var(--fx-muted, #6b7088) !important; font: 700 15px/1 var(--sans, Inter, sans-serif) !important;
+}
+html body .app-shell.app-shell #page-content :is(.inventory-page .inventory-filter, .quests-page .quest-filter).active { background: var(--green) !important; color: #ffffff !important; }
+html body .app-shell.app-shell.theme-dark #page-content :is(.inventory-page .inventory-filter, .quests-page .quest-filter).active { color: #10141a !important; }
+html body .app-shell.app-shell #page-content :is(.inventory-page .inventory-filter, .quests-page .quest-filter):hover:not(.active) { background: color-mix(in srgb, var(--green) 8%, transparent) !important; }
+html body .app-shell.app-shell #page-content :is(.inventory-page .inventory-filter, .quests-page .quest-filter) span { padding: 0 !important; background: none !important; color: inherit !important; font: inherit !important; }
