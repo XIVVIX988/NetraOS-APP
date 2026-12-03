@@ -4323,7 +4323,7 @@ function setKpiAmount(card, text) {
   node.dataset.size = text.length >= 14 ? "xs" : text.length >= 12 ? "sm" : "md";
 }
 
-function setKpiTrend(card, currentValue, previousValue) {
+function setKpiTrend(card, currentValue, previousValue, { lowerIsBetter = false } = {}) {
   const trend = card?.querySelector("[data-kpi-trend]");
   const value = trend?.querySelector("[data-kpi-trend-value]");
   const arrow = trend?.querySelector(".kpi-trend-arrow");
@@ -4332,6 +4332,7 @@ function setKpiTrend(card, currentValue, previousValue) {
   const previous = Number(previousValue);
   if (!Number.isFinite(current) || !Number.isFinite(previous) || previous === 0) {
     trend.dataset.direction = "none";
+    trend.dataset.tone = "neutral";
     value.textContent = current === 0 && previous === 0 ? "0.0%" : "New";
     if (arrow) arrow.textContent = "";
     return;
@@ -4339,6 +4340,8 @@ function setKpiTrend(card, currentValue, previousValue) {
   const difference = current - previous;
   const percent = difference / Math.abs(previous) * 100;
   trend.dataset.direction = difference > 0 ? "up" : difference < 0 ? "down" : "flat";
+  // Colour says good or bad: more income or savings is good, spending less is good.
+  trend.dataset.tone = difference === 0 ? "neutral" : (difference > 0) !== lowerIsBetter ? "good" : "bad";
   value.textContent = `${difference > 0 ? "+" : ""}${percent.toFixed(1)}%`;
   if (arrow) arrow.textContent = difference > 0 ? "↑" : difference < 0 ? "↓" : "–";
 }
@@ -4374,7 +4377,7 @@ function updateDashboardPowerUpSummary() {
   if (spendingCard) {
     spendingCard.dataset.cashflow = cashAfterSpending < 0 ? "deficit" : "within-income";
     setKpiAmount(spendingCard, formatCompactKpiCurrency(actualSpending));
-    setKpiTrend(spendingCard, actualSpending, previousSpending);
+    setKpiTrend(spendingCard, actualSpending, previousSpending, { lowerIsBetter: true });
   }
 
   updateDashboardCashflowChart();

@@ -17151,3 +17151,20 @@ html body .app-shell.app-shell #page-content :is(.inventory-page .inventory-filt
 html body .app-shell.app-shell.theme-dark #page-content :is(.inventory-page .inventory-filter, .quests-page .quest-filter).active { color: #10141a !important; }
 html body .app-shell.app-shell #page-content :is(.inventory-page .inventory-filter, .quests-page .quest-filter):hover:not(.active) { background: color-mix(in srgb, var(--green) 8%, transparent) !important; }
 html body .app-shell.app-shell #page-content :is(.inventory-page .inventory-filter, .quests-page .quest-filter) span { padding: 0 !important; background: none !important; color: inherit !important; font: inherit !important; }
+
+/* ===== Quick overview: arrow and pill colour mean good (green) or bad (red); cards are off-white ===== */
+html body .app-shell.app-shell .dashboard-overview-grid .kpi-trend { background: color-mix(in srgb, var(--fx-ink, #171b3a) 6%, #fffdf7) !important; color: #6b7088 !important; }
+html body .app-shell.app-shell .dashboard-overview-grid .kpi-trend[data-tone="good"] { background: color-mix(in srgb, #0f9d5c 14%, #fffdf7) !important; color: #0b8a4f !important; }
+html body .app-shell.app-shell .dashboard-overview-grid .kpi-trend[data-tone="bad"] { background: color-mix(in srgb, #d4343b 12%, #fffdf7) !important; color: #d4343b !important; }
+html body .app-shell.app-shell.theme-dark .dashboard-overview-grid .kpi-trend { background: color-mix(in srgb, #ffffff 8%, #17231d) !important; color: #a9b4ad !important; }
+html body .app-shell.app-shell.theme-dark .dashboard-overview-grid .kpi-trend[data-tone="good"] { background: color-mix(in srgb, #58d6a0 18%, #17231d) !important; color: #58d6a0 !important; }
+html body .app-shell.app-shell.theme-dark .dashboard-overview-grid .kpi-trend[data-tone="bad"] { background: color-mix(in srgb, #ff8a80 18%, #17231d) !important; color: #ff8a80 !important; }
+html body:not(.theme-dark) .app-shell.app-shell #page-content .dashboard-overview-grid .kpi-card.kpi-card.kpi-card { background: #fffdf7 !important; border: 1px solid var(--fx-line, rgba(22, 26, 44, .08)) !important; }
+
+/* ===== Inventory: title, tab bar, then separate cards, with no panel behind them (like Quests) ===== */
+html body .app-shell.app-shell #page-content .inventory-page .inventory-accounts { display: grid; gap: 12px; padding: 0 !important; border: 0 !important; border-radius: 0 !important; background: none !important; box-shadow: none !important; }
+html body .app-shell.app-shell #page-content .inventory-page .inventory-accounts > .panel-heading { margin: 0 !important; padding: 0 2px !important; border: 0 !important; background: none !important; }
+html body .app-shell.app-shell #page-content .inventory-page .inventory-accounts .inventory-filters { margin: 0 !important; }
+
+/* ===== Bottom navigation (light mode): off-white ===== */
+html body:not(.theme-dark) .app-shell .mobile-tab-bar, html body:not(.theme-dark) .mobile-more-menu { background: #fffdf7 !important; }
