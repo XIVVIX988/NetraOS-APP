@@ -1,0 +1,53 @@
+{
+  "detector": {
+    "ignoreRules": [],
+    "ignoreFiles": [],
+    "ignoreValues": [
+      {
+        "rule": "gradient-text",
+        "value": "*",
+        "files": [
+          "index.html"
+        ],
+        "createdAt": "2026-12-06T22:36:56.474Z",
+        "reason": "Google brand mark: the multicolor G is intentionally rendered in official brand colors."
+      },
+      {
+        "rule": "repeating-stripes-gradient",
+        "value": "*",
+        "files": [
+          "index.html"
+        ],
+        "createdAt": "2026-12-06T22:37:26.783Z",
+        "reason": "The repeating gradient is a chart grid with evenly spaced guide lines, a domain-appropriate data scale cue."
+      },
+      {
+        "rule": "undersized-ui-text",
+        "value": "*",
+        "files": [
+          "index.html"
+        ],
+        "createdAt": "2026-12-07T18:21:25.837Z",
+        "reason": "The seven findings are drawer navigation labels whose responsive .drawer-item rule sets 14px when that mobile drawer is shown; the static scan reads hidden markup without its active breakpoint."
+      },
+      {
+        "rule": "radial-halo",
+        "value": "*",
+        "files": [
+          "index.html"
+        ],
+        "createdAt": "2026-12-07T18:21:54.430Z",
+        "reason": "The mint radial gradient is a light-theme backdrop behind the landing illustration; this is not a dark-page radial halo."
+      },
+      {
+        "rule": "dark-glow",
+        "value": "*",
+        "files": [
+          "index.html"
+        ],
+        "createdAt": "2026-12-07T18:22:59.379Z",
+        "reason": "The glow is the emphasized endpoint marker for the net-worth trend line, confirmed by the .networth-trend-dot selector and chart-emphasis rule."
+      }
+    ]
+  }
+}

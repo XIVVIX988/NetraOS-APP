@@ -13014,7 +13014,7 @@ html .app-shell.app-shell #page-content:has(> .welcome-row) > .metrics-grid > .n
   .app-shell #page-content:has(> .dashboard-page-heading) { gap: 18px; }
   .app-shell #page-content > .dashboard-page-heading h1 { font-size: 22px; }
   .dashboard-shortcuts { gap: 8px; margin-top: -8px; }
-  .dashboard-shortcuts button { min-height: 70px; border-radius: 15px; font-size: 10px; }
+  .dashboard-shortcuts button { min-height: 70px; border-radius: 15px; font-size: 12px; }
   .dashboard-shortcut-icon { width: 34px; height: 34px; }
   .dashboard-section-heading h2 { font-size: 16px; }
   .app-shell #page-content > .dashboard-metric-layout > .dashboard-overview-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
@@ -13025,7 +13025,7 @@ html .app-shell.app-shell #page-content:has(> .welcome-row) > .metrics-grid > .n
   .app-shell #page-content > .dashboard-recent-panel { padding: 15px 14px; border-radius: 18px; }
   .dashboard-activity-row { grid-template-columns: minmax(0, 1fr) auto; gap: 8px; min-height: 60px; }
   .dashboard-activity-name strong { font-size: 12px; }
-  .dashboard-activity-name small { font-size: 10px; }
+  .dashboard-activity-name small { font-size: 12px; }
   .dashboard-activity-amount { font-size: 11px; }
 }
 }
@@ -17168,3 +17168,37 @@ html body .app-shell.app-shell #page-content .inventory-page .inventory-accounts
 
 /* ===== Bottom navigation (light mode): off-white ===== */
 html body:not(.theme-dark) .app-shell .mobile-tab-bar, html body:not(.theme-dark) .mobile-more-menu { background: #fffdf7 !important; }
+
+/* ===== Onboarding: a clear "Skip setup" button ===== */
+html body .onboarding-dialog .inventory-dialog-heading { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; }
+html body .onboarding-dialog .onboarding-skip-all { flex: 0 0 auto; min-height: 40px; padding: 0 16px; border: 1.5px solid var(--ob-a); border-radius: 999px; background: transparent; box-shadow: none; color: var(--ob-a); font: 700 14px/1 var(--sans, Inter, sans-serif); white-space: nowrap; cursor: pointer; }
+html body .onboarding-dialog .onboarding-skip-all:hover { background: color-mix(in srgb, var(--ob-a) 10%, transparent); }
+
+/* ===== Sign-in / sign-up: clear Home button that stays put, and a background that shrinks while scrolling ===== */
+html body #public-shell .auth-page > .auth-back.auth-back-icon {
+  position: fixed !important; z-index: 30;
+  top: max(14px, env(safe-area-inset-top)); left: max(14px, env(safe-area-inset-left));
+  display: inline-flex; align-items: center; gap: 8px;
+  width: auto; height: 44px; min-height: 44px; padding: 0 16px 0 12px;
+  border: 0; border-radius: 999px;
+  background: #123f31; color: #ffffff;
+  box-shadow: 0 6px 18px rgba(8, 40, 30, .35);
+  backdrop-filter: none; -webkit-backdrop-filter: none;
+  font: 700 14px/1 var(--sans, Inter, sans-serif);
+}
+html body #public-shell .auth-page > .auth-back.auth-back-icon svg { width: 20px; height: 20px; stroke: #ffffff; }
+html body #public-shell .auth-page > .auth-back.auth-back-icon:hover { background: #0c2d23; color: #ffffff; }
+html body.theme-dark #public-shell .auth-page > .auth-back.auth-back-icon { background: #e8f6ee; color: #0f2a21; box-shadow: 0 6px 18px rgba(0, 0, 0, .45); }
+html body.theme-dark #public-shell .auth-page > .auth-back.auth-back-icon svg { stroke: #0f2a21; }
+html body #public-shell .auth-page .auth-signup-background {
+  transform-origin: 50% 0;
+  transform: scale(calc(1 - var(--auth-shrink, 0) * .24));
+  opacity: calc(1 - var(--auth-shrink, 0) * .35);
+  border-radius: 0 0 calc(var(--auth-shrink, 0) * 36px) calc(var(--auth-shrink, 0) * 36px);
+  transition: transform .12s linear, opacity .12s linear;
+  will-change: transform;
+}
+@media (prefers-reduced-motion: reduce) { html body #public-shell .auth-page .auth-signup-background { transform: none; opacity: 1; transition: none; } }
+
+/* Quest top-up: running total */
+.quest-topup-preview { display: block; min-height: 1em; color: var(--green, #13875f); font-weight: 700; }

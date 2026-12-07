@@ -1234,7 +1234,7 @@ function clearButtonLoading(button) {
 document.addEventListener("click", event => {
   if (!(event.target instanceof Element)) return;
   const button = event.target.closest("button");
-  if (!button || button.disabled || button.matches(".auth-submit") || button.closest(".dd") || button.closest("[data-power-fab-row]") || button.matches("[data-power-add-menu]") || (button.closest(".settings-page") && !button.matches('[type="submit"]')) || button.matches(".mobile-tab, [data-password-toggle], [data-theme-toggle], [data-privacy-toggle], [aria-pressed], [aria-expanded]") || buttonLoadingStates.has(button)) return;
+  if (!button || button.disabled || button.matches(".auth-submit") || button.closest(".dd") || button.closest(".onboarding-dialog") || button.closest("[data-power-fab-row]") || button.matches("[data-power-add-menu]") || (button.closest(".settings-page") && !button.matches('[type="submit"]')) || button.matches(".mobile-tab, [data-password-toggle], [data-theme-toggle], [data-privacy-toggle], [aria-pressed], [aria-expanded]") || buttonLoadingStates.has(button)) return;
   const state = { spinner: null, observer: null, timer: 0, minUntil: performance.now() + 300 };
   buttonLoadingStates.set(button, state);
   button.classList.add("is-loading");
@@ -2127,7 +2127,7 @@ function showPublicPage(page = "landing", { preserveAuthCallback = false } = {})
     publicShell.innerHTML = `
       <div class="auth-page${isSignup ? " auth-signup-page" : " auth-login-page"}">
         <img class="auth-signup-background" src="assets/sign%20up.jpeg" alt="A bald eagle soaring above clouds and mountain peaks" fetchpriority="high">
-        <button class="auth-back auth-back-icon" type="button" data-public-action="landing" aria-label="Back to NetraOS"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M19 12H5m7 7-7-7 7-7"/></svg></button>
+        <button class="auth-back auth-back-icon" type="button" data-public-action="landing" aria-label="Back to NetraOS home"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M19 12H5m7 7-7-7 7-7"/></svg><span>Home</span></button>
         <section class="auth-card">
           <div class="auth-content">
           <div class="section-kicker${isSignup ? "" : " auth-welcome-text"}">${isSignup ? "GET STARTED" : "WELCOME BACK"}</div>
@@ -2257,6 +2257,23 @@ function showPublicPage(page = "landing", { preserveAuthCallback = false } = {})
   if (["landing", "login", "signup"].includes(page)) window.setTimeout(showCookieBanner, 0);
 }
 
+// Auth calls that never answer should end with a message instead of an endless spinner.
+// While the sign-in or sign-up page is scrolled, the eagle picture slowly shrinks and fades.
+document.addEventListener("scroll", event => {
+  const page = document.querySelector("#public-shell .auth-page");
+  if (!page) return;
+  const source = event.target;
+  const offset = source === document || source === document.documentElement || source === document.body ? window.scrollY : source.scrollTop || 0;
+  const amount = Math.min(1, Math.max(0, offset / 360));
+  if (page.__shrink === amount) return;
+  page.__shrink = amount;
+  window.requestAnimationFrame(() => page.style.setProperty("--auth-shrink", amount.toFixed(3)));
+}, { capture: true, passive: true });
+
+function withAuthTimeout(promise, ms, message = "timeout") {
+  return Promise.race([promise, new Promise((_, reject) => window.setTimeout(() => reject(new Error(message)), ms))]);
+}
+
 function showPasswordResetForm() {
   if (document.querySelector("dialog[data-password-reset-dialog]")) return;
   const dialog = document.createElement("dialog");
@@ -2278,15 +2295,17 @@ function showPasswordResetForm() {
     status.textContent = "";
     status.classList.remove("error");
     try {
-      const result = await window.NetraSupabase.updatePassword(password);
+      const result = await withAuthTimeout(window.NetraSupabase.updatePassword(password), 20000);
       if (result?.error) throw result.error;
-      const signOutResult = await window.NetraSupabase.signOut();
-      if (signOutResult?.error) throw signOutResult.error;
+      // The password is already changed, so a slow sign-out must never leave this dialog stuck.
+      try { await withAuthTimeout(window.NetraSupabase.signOut({ scope: "local" }), 5000); } catch { /* The old session clears on the next visit. */ }
       dialog.close();
       showPublicPage("login");
       showToast("Your password has been updated. You can sign in with it now.");
     } catch (error) {
-      status.textContent = friendlyAuthMessage(error, "We couldn’t update your password just now. Please try again.");
+      status.textContent = error?.message === "timeout"
+        ? "This is taking too long. Check your connection and try again, or ask for a fresh reset link."
+        : friendlyAuthMessage(error, "We couldn’t update your password just now. Please try again.");
       status.classList.add("error");
       submitButton.disabled = false;
       submitButton.textContent = "Save password";
@@ -3698,7 +3717,8 @@ function startDashboardInsightRotation() {
   dashboardInsightRotationTimer = window.setInterval(() => {
     if (appShell.hidden || crumb.textContent !== "Dashboard" || document.visibilityState !== "visible") return;
     dashboardInsightIndex += 1;
-    updateDashboardOnboarding();
+    suppressNotificationChecks = true;
+    try { updateDashboardOnboarding(); } finally { suppressNotificationChecks = false; }
   }, 30000);
 }
 
@@ -5494,6 +5514,7 @@ function openQuestDialog(questId = "") {
           <div class="quest-priority-preview" aria-live="polite"><span>Suggested priority</span><strong data-quest-tier-preview></strong><small>Picked automatically from the goal category</small></div>
         </div>
         <label class="inventory-form-field"><span data-quest-current-label>${linkedInventoryItem?.type === "liability" && quest?.category === "Debt Eradication" ? "Amount repaid (KSh)" : linkedInventoryItem ? `Linked ${linkedInventoryItem.type} balance (KSh)` : "Current amount (KSh)"}</span><input name="current" type="text" inputmode="decimal" pattern="[0-9]+([.,][0-9]{1,2})?" placeholder="0" value="${Number(linkedInventoryItem ? linkedInventoryQuestCurrent(linkedInventoryItem, quest) : quest?.current ?? 0) || ""}" ${linkedInventoryItem ? "readonly" : ""} required></label>
+        ${quest && !linkedInventoryItem ? `<label class="inventory-form-field"><span>Top up (KSh) <small>Optional</small></span><input name="topUp" type="text" inputmode="decimal" pattern="[0-9]+([.,][0-9]{1,2})?" placeholder="Add an amount to what you have saved"><small class="quest-topup-preview" data-quest-topup-preview></small></label>` : ""}
         ${linkedInventoryItem ? `<small class="liability-hint" data-linked-quest-help>${linkedInventoryItem.type === "liability" && quest?.category === "Debt Eradication" ? `Progress follows repayments on ${escapeHTML(linkedInventoryItem.name)}. ${formatKsh(linkedInventoryItem.amount)} is still owed.` : `Progress follows the linked ${linkedInventoryItem.type}, ${escapeHTML(linkedInventoryItem.name)}. Edit that inventory item to change its balance or unlink it.`}</small>` : ""}
         <label class="inventory-form-field" data-quest-target-field ${linkedInventoryItem?.type === "liability" && quest?.category === "Debt Eradication" ? "hidden" : ""}><span>Target amount (KSh)</span><input name="target" type="text" inputmode="decimal" pattern="[0-9]+([.,][0-9]{1,2})?" placeholder="0" value="${Number(quest?.target || 0) || ""}" ${linkedInventoryItem?.type === "liability" && quest?.category === "Debt Eradication" ? "" : "required"}></label>
         <label class="inventory-form-field"><span>Target deadline <small>Optional</small></span><input name="deadline" type="date" value="${escapeHTML(quest?.deadline || "")}"></label>
@@ -5572,6 +5593,17 @@ function openQuestDialog(questId = "") {
     input.addEventListener("change", updateQuestPaceHint);
   });
   updateQuestPaceHint();
+  // Show the new total as the top-up amount is typed.
+  const topUpInput = form.elements.topUp;
+  const topUpPreview = dialog.querySelector("[data-quest-topup-preview]");
+  const showTopUpPreview = () => {
+    if (!topUpInput || !topUpPreview) return;
+    const add = Number(String(topUpInput.value || "").trim().replace(",", ".")) || 0;
+    const base = Number(String(form.elements.current.value || "").trim().replace(",", ".")) || 0;
+    topUpPreview.textContent = add > 0 ? `New total: ${formatKsh(base + add)}` : "";
+  };
+  topUpInput?.addEventListener("input", showTopUpPreview);
+  form.elements.current?.addEventListener("input", showTopUpPreview);
   dialog.querySelector(".inventory-dialog-close").addEventListener("click", () => dialog.close());
   dialog.querySelector(".inventory-cancel").addEventListener("click", () => dialog.close());
   form.addEventListener("submit", event => {
@@ -5585,7 +5617,9 @@ function openQuestDialog(questId = "") {
     const target = debtPayoffQuest
       ? Number(currentLinkedInventoryItem.questStartAmount ?? currentLinkedInventoryItem.amount ?? 0)
       : Number(String(formData.get("target") || "").trim().replace(",", "."));
-    const savedCurrent = currentLinkedInventoryItem ? linkedInventoryQuestCurrent(currentLinkedInventoryItem, { category }) : current;
+    const topUp = Number(String(formData.get("topUp") || "").trim().replace(",", ".")) || 0;
+    if (topUp < 0 || !Number.isFinite(topUp)) { showToast("Enter a top-up of zero or more."); return; }
+    const savedCurrent = currentLinkedInventoryItem ? linkedInventoryQuestCurrent(currentLinkedInventoryItem, { category }) : current + topUp;
     if (!name || !Number.isFinite(savedCurrent) || !Number.isFinite(target) || savedCurrent < 0 || target <= 0) return;
     const wasComplete = quest ? questProgress(quest) === 100 : false;
     const deadline = String(formData.get("deadline") || "");
@@ -7034,8 +7068,29 @@ function updateNotificationBadge() {
   button.title = `${unread} unread notification${unread === 1 ? "" : "s"}`;
 }
 
+const notificationKeysStorageKey = "netraos-notification-keys-v1";
+let suppressNotificationChecks = false;
+
+function readNotificationKeys() {
+  try { return JSON.parse(localStorage.getItem(notificationKeysStorageKey) || "{}") || {}; } catch { return {}; }
+}
+
+function rememberNotificationKey(key) {
+  if (!key) return;
+  const keys = readNotificationKeys();
+  const cutoff = Date.now() - 90 * 86400000;
+  Object.keys(keys).forEach(name => { if (keys[name] < cutoff) delete keys[name]; });
+  keys[key] = Date.now();
+  try { localStorage.setItem(notificationKeysStorageKey, JSON.stringify(keys)); } catch { /* The visible list still prevents repeats. */ }
+}
+
 function createInAppNotification({ title, body, page = "Power-Up", actionLabel = "", actionTarget = "", dedupeKey = "", preference = "" }) {
+  // Re-checking the dashboard (for example when the insight card changes) must never raise alerts.
+  if (suppressNotificationChecks) return;
   if (preference && getStoredSettings()[preference] === false) return;
+  // A notice that was already sent stays sent, even after it is read or cleared.
+  const sentAt = dedupeKey ? readNotificationKeys()[dedupeKey] : 0;
+  if (sentAt && Date.now() - sentAt < 30 * 86400000) return;
   const items = getInAppNotifications();
   const cutoff = Date.now() - 30 * 86400000;
   if (dedupeKey && items.some(item => item.dedupeKey === dedupeKey && Date.parse(item.createdAt) > cutoff)) return;
@@ -7044,6 +7099,7 @@ function createInAppNotification({ title, body, page = "Power-Up", actionLabel =
     title, body, page, actionLabel, actionTarget, dedupeKey, createdAt: new Date().toISOString(), read: false
   });
   saveInAppNotifications(items);
+  rememberNotificationKey(dedupeKey);
   if (document.querySelector(".notification-center")) renderNotificationCenter();
 }
 
@@ -7716,7 +7772,7 @@ function showPreferredNamePrompt(profile) {
   dialog.setAttribute("aria-labelledby", "onboarding-title");
   dialog.innerHTML = `
     <form class="inventory-form" novalidate>
-      <header class="inventory-dialog-heading"><div><h2 id="onboarding-title" data-onboarding-title></h2></div></header>
+      <header class="inventory-dialog-heading"><div><h2 id="onboarding-title" data-onboarding-title></h2></div><button class="onboarding-skip-all" type="button" data-onboarding-skip-all>Skip setup</button></header>
       <div class="onboarding-progress-wrap"><span data-onboarding-step-count></span><div class="onboarding-progress-track"><i data-onboarding-progress></i></div></div>
       <p class="onboarding-copy" data-onboarding-copy></p>
       <div class="inventory-form-fields onboarding-fields" data-onboarding-fields></div>
@@ -7923,6 +7979,11 @@ function showPreferredNamePrompt(profile) {
     }
   };
 
+  dialog.querySelector("[data-onboarding-skip-all]").addEventListener("click", () => {
+    // Keep whatever has been filled in so far and go straight to the app.
+    captureStep({ skip: true });
+    finish();
+  });
   backButton.addEventListener("click", () => { if (step > 0) { step -= 1; renderStep(); } });
   skipButton.addEventListener("click", () => {
     captureStep({ skip: true });
@@ -10560,7 +10621,7 @@ window.addEventListener("netraos-sync-error", () => {
 
 // Supabase Auth, not the old browser-only flag, authorizes a cloud account.
 if ((!activePinLockoutUntil || passwordRecoveryReturn) && window.NetraSupabase?.enabled && !["terms", "privacy", "cookies"].includes(initialPage)) {
-  window.NetraSupabase.getSession().then(async ({ data, error }) => {
+  withAuthTimeout(window.NetraSupabase.getSession(), 20000).then(async ({ data, error }) => {
     if (error) throw error;
     if (passwordRecoveryReturn) {
       if (data.session) {
@@ -10850,11 +10911,19 @@ renderHelpChat();
 var appTourStorageKey = "netraos-app-tour-seen-v1";
 var appTourSteps = [
   { page: "Dashboard", targets: [".networth-card"], title: "Your net worth", text: "Everything you own minus everything you owe. It updates as you add accounts and debts." },
-  { page: "Inventory", targets: [".desktop-sidebar-nav [data-page='Inventory']", ".mobile-tab[data-page='Inventory']"], title: "Accounts and debts", text: "Add your bank, M-Pesa and cash balances here, along with any loans you owe." },
-  { page: "Power-Up", targets: [".desktop-sidebar-nav [data-page='Power-Up']", ".mobile-tab[data-page='Power-Up']"], title: "Your monthly plan", text: "Enter your income and budget lines to see how much you can save each month." },
-  { page: "Quests", targets: [".desktop-sidebar-nav [data-page='Quests']", ".mobile-tab[data-page='Quests']"], title: "Savings goals", text: "Set a target, such as an emergency fund, and follow your progress toward it." },
-  { page: "Dashboard", targets: ["[data-networth-privacy]"], title: "Hide your amounts", text: "Tap this to mask every amount when someone else can see your screen." },
-  { page: "Dashboard", targets: ["[data-onboarding]:not([hidden])", "[data-dashboard-next-action]"], title: "Start here", text: "These steps set up your dashboard, and each button opens the right form. You can replay this tour any time from Settings." }
+  { page: "Dashboard", targets: [".dashboard-shortcuts"], title: "Quick adds", text: "Four shortcuts to add an asset, a debt, income or an expense in a couple of taps." },
+  { page: "Dashboard", targets: ["[data-networth-privacy]"], title: "Hide your amounts", text: "Tap this to hide every amount when someone else can see your screen." },
+  { page: "Inventory", targets: [".inventory-page .isc-row", ".desktop-sidebar-nav [data-page='Inventory']", ".mobile-tab[data-page='Inventory']"], title: "Accounts and debts", text: "Assets are what you own: bank, M-Pesa, cash, savings. Liabilities are what you owe, like loans." },
+  { page: "Inventory", targets: [".inventory-page .isc-add"], title: "Add one here", text: "Tap the + to add an asset or a liability. Tap an item in the list below to open it." },
+  { page: "Power-Up", targets: [".power-page .isc-row", ".desktop-sidebar-nav [data-page='Power-Up']", ".mobile-tab[data-page='Power-Up']"], title: "Your monthly plan", text: "Income on the left, budget on the right. Together they show what you can save each month." },
+  { page: "Power-Up", targets: [".power-fab-row:not([hidden])", ".power-page .isc-add"], title: "The + button", text: "Tap + and it turns into ×. Four buttons appear: banknote for income, wallet for a budget, receipt for spending, arrows to move money. Pick one, or tap × to close.", onEnter() { setPowerFab(true); } },
+  { page: "Power-Up", targets: [".power-page .cashflow-forecast"], title: "Income calendar", text: "Your payday is marked every month. Add money you are expecting, like a dividend, and we will warn you before the month starts." },
+  { page: "Quests", targets: [".quests-page .quest-heading-add", ".desktop-sidebar-nav [data-page='Quests']", ".mobile-tab[data-page='Quests']"], title: "Savings goals", text: "Tap Add quest to set a target, like an emergency fund. Tap a goal to open it, then use Update to top it up." },
+  { page: "Stats", targets: [".stats-page .stats-mobile-tabs", ".stats-page"], title: "Stats", text: "See where your money goes. Switch between cash flow, savings and net worth, and open More insights for details." },
+  { page: "Achievements", targets: ["#page-content"], title: "Achievements", text: "Badges you earn as you save and stick to your plan. More are on the way." },
+  { page: "Contact", targets: ["#page-content"], title: "Contact", text: "Need a hand or have an idea? Reach us from here." },
+  { page: "Settings", targets: [".settings-page .settings-menu-card", ".settings-page .settings-panel", ".settings-page"], title: "Settings", text: "Change the look, set your payday, protect the app with a PIN and replay this tour any time." },
+  { page: "Dashboard", targets: ["[data-onboarding]:not([hidden])", "[data-dashboard-next-action]"], title: "Start here", text: "These steps set up your dashboard, and each button opens the right form." }
 ];
 var appTourState = null;
 var appTourPending = false;
@@ -10960,6 +11029,7 @@ function showAppTourStep(index) {
   if (!state) return;
   state.index = index;
   const step = appTourSteps[index];
+  setPowerFab(false);
   if (crumb.textContent !== step.page) showPage(step.page);
   state.tip.querySelector("#tour-title").textContent = step.title;
   state.tip.querySelector("[data-tour-text]").textContent = step.text;
@@ -10968,6 +11038,7 @@ function showAppTourStep(index) {
   state.tip.querySelector("[data-tour-next]").textContent = index === appTourSteps.length - 1 ? "Done" : "Next";
   window.setTimeout(() => {
     if (appTourState !== state) return;
+    if (step.onEnter) step.onEnter();
     const target = appTourTarget(step);
     const reduce = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
     target?.scrollIntoView({ block: "center", behavior: reduce ? "auto" : "smooth" });
@@ -11008,6 +11079,7 @@ function positionAppTour() {
 function endAppTour(markSeen) {
   const state = appTourState;
   if (!state) return;
+  setPowerFab(false);
   appTourState = null;
   document.removeEventListener("keydown", state.onKey, true);
   window.removeEventListener("resize", state.onMove);
