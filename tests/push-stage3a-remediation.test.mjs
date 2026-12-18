@@ -89,7 +89,7 @@ function recoveryApp({ shared = {}, permission = "granted", confirm = () => fals
   const source = client
     .replace('import("https://www.gstatic.com/firebasejs/13.3.0/firebase-app.js")', "Promise.resolve(window.__testFirebaseAppSdk)")
     .replace('import("https://www.gstatic.com/firebasejs/13.3.0/firebase-messaging.js")', "Promise.resolve(window.__testFirebaseMessagingSdk)")
-    .replace(/const firebaseWebConfig = Object\.freeze\(\{[\s\S]*?\n  \}\);/, `const firebaseWebConfig = Object.freeze({apiKey:"test",authDomain:"test",projectId:"test",messagingSenderId:"test",appId:"1:2:web:3",vapidKey:"public-vapid"});`)
+    .replace(/const firebaseWebConfig = window\.NETRAOS_FIREBASE_WEB_CONFIG \|\| Object\.freeze\(\{[\s\S]*?\n  \}\);/, `const firebaseWebConfig = Object.freeze({apiKey:"test",authDomain:"test",projectId:"test",messagingSenderId:"test",appId:"1:2:web:3",vapidKey:"public-vapid"});`)
     .replace("const requestTimeoutMs = 8000;", "const requestTimeoutMs = 30;");
   const fetchImpl = async (_url, init) => {
     const body = JSON.parse(init.body);

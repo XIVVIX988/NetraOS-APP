@@ -229,7 +229,7 @@ body {
   color: var(--gold);
 }
 .brand-copy small {
-  font: 5px/1.4 var(--mono);
+  font: 11px/1.25 var(--mono);
   letter-spacing: .015em;
   color: #77786e;
 }
@@ -1650,7 +1650,7 @@ body {
 
 .top-brand .brand-copy small {
   color: #78817c;
-  font: 6px/1.35 var(--mono);
+  font: 11px/1.25 var(--mono);
   letter-spacing: .045em;
 }
 
@@ -2096,7 +2096,7 @@ h1 em {
     font-size: 12px;
   }
   .top-brand .brand-copy small {
-    font-size: 5px;
+    font-size: 11px;
   }
   .top-nav {
     justify-content: flex-start;
@@ -7193,13 +7193,13 @@ body.privacy-mode [role="menu"] [data-privacy-currency] {
 .onboarding-step strong {
   display: block;
   color: var(--text);
-  font-size: 10px;
+  font-size: 12px;
 }
 .onboarding-step small {
   display: block;
   margin-top: 3px;
   color: var(--muted);
-  font-size: 9px;
+  font-size: 12px;
   line-height: 1.4;
 }
 .onboarding-step > button,
@@ -17202,3 +17202,11 @@ html body #public-shell .auth-page .auth-signup-background {
 
 /* Quest top-up: running total */
 .quest-topup-preview { display: block; min-height: 1em; color: var(--green, #13875f); font-weight: 700; }
+/* Online-only state: blocks edits that could not be saved. */
+.connection-dialog { width: min(420px, calc(100vw - 32px)); padding: 28px 24px; border: 1px solid var(--line); border-radius: 18px; background: var(--panel); color: var(--text); text-align: center; }
+.connection-dialog::backdrop { background: rgba(8, 16, 12, .62); }
+.connection-dialog h2 { margin: 8px 0; font-size: 22px; }
+.connection-dialog p { margin: 0 0 20px; font-size: 14px; line-height: 1.55; }
+#save-status { position: fixed; z-index: 1100; left: 50%; bottom: calc(16px + env(safe-area-inset-bottom)); transform: translateX(-50%); padding: 6px 14px; border-radius: 999px; background: #24352a; color: #fff; font-size: 12px; pointer-events: none; }
+#save-status[hidden] { display: none; }
+@media (max-width: 880px) { #save-status { bottom: calc(88px + env(safe-area-inset-bottom)); } }

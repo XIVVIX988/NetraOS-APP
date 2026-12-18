@@ -96,7 +96,7 @@ if ("serviceWorker" in navigator && (location.protocol === "https:" || ["localho
 
 (() => {
   const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
-  const firebaseWebConfig = Object.freeze({
+  const firebaseWebConfig = window.NETRAOS_FIREBASE_WEB_CONFIG || Object.freeze({
     apiKey: "", authDomain: "", projectId: "", messagingSenderId: "", appId: "", vapidKey: ""
   });
   const consentVersion = "push-consent-v1";
@@ -107,6 +107,7 @@ if ("serviceWorker" in navigator && (location.protocol === "https:" || ["localho
   let identity = null;
   try { if (window.NetraPushCore && navigator.locks) identity = window.NetraPushCore.createIdentityManager({ storage: localStorage, locks: navigator.locks, cryptoObject: window.crypto, indexedDB: window.indexedDB }); } catch { /* Push is disabled when secure identity coordination is unavailable. */ }
   let firebaseMessagingPromise;
+  let foregroundMessageListenerInstalled = false;
   let firebaseListenerInstalled = false;
   let lastObservedFid;
   let pendingRecoveryResolver = null;
@@ -158,6 +159,9 @@ if ("serviceWorker" in navigator && (location.protocol === "https:" || ["localho
           IDEMPOTENCY_CONFLICT: "This device operation could not be reconciled. Refresh and try again.",
           PUSH_NOT_CONFIGURED: "Push registration is not configured on the server yet.",
           ORIGIN_NOT_ALLOWED: "This app origin is not allowed to manage push notifications.",
+          RATE_LIMITED: "A test was sent recently. Wait one minute before trying again.",
+          DEVICE_NOT_READY: "Enable push notifications on this browser before sending a test.",
+          DELIVERY_FAILED: "Firebase could not deliver the test. Check the server setup and try later.",
         };
         const failure = new Error(errors[data?.error] || "Push settings could not be updated. Try again when connected.");
         failure.code = data?.error;
@@ -183,7 +187,19 @@ if ("serviceWorker" in navigator && (location.protocol === "https:" || ["localho
           messagingSenderId: firebaseWebConfig.messagingSenderId, appId: firebaseWebConfig.appId,
         }, "netraos-push");
         if (!await messagingSdk.isSupported()) throw new Error("This browser does not support Firebase web push notifications.");
-        return { messaging: messagingSdk.getMessaging(app), messagingSdk };
+        const messaging = messagingSdk.getMessaging(app);
+        if (!foregroundMessageListenerInstalled && typeof messagingSdk.onMessage === "function") {
+          messagingSdk.onMessage(messaging, payload => {
+            const title = typeof payload?.notification?.title === "string" ? payload.notification.title : "NetraOS";
+            const body = typeof payload?.notification?.body === "string" ? payload.notification.body : "You have a new notification.";
+            void getActiveWorker().then(registration => registration.showNotification(title, {
+              body, icon: "./assets/netraos-app-icon.svg",
+              ...(payload?.data?.tag ? { tag: payload.data.tag } : {}), data: { netraPage: payload?.data?.page || "dashboard" },
+            })).catch(() => {});
+          });
+          foregroundMessageListenerInstalled = true;
+        }
+        return { messaging, messagingSdk };
       }).catch(error => { firebaseMessagingPromise = undefined; throw error; });
     }
     return firebaseMessagingPromise;
@@ -539,6 +555,12 @@ if ("serviceWorker" in navigator && (location.protocol === "https:" || ["localho
     }
   }
 
+  // Reminders arrive in the daytime of the place where NetraOS was last opened.
+  async function saveTimeZone(session) {
+    const timeZone = Intl.DateTimeFormat().resolvedOptions().timeZone;
+    if (timeZone) await preferenceRpc("push_set_time_zone", { p_time_zone: timeZone }, session).catch(() => {});
+  }
+
   async function getNotificationPreferences() {
     const session = await getSession();
     if (!session?.user?.id) throw new Error("Sign in to manage push preferences.");
@@ -555,9 +577,24 @@ if ("serviceWorker" in navigator && (location.protocol === "https:" || ["localho
     if (!session?.user?.id) throw new Error("Sign in to manage push preferences.");
     const data = await preferenceRpc("push_set_notification_preference", { p_category: category, p_enabled: enabled }, session);
     if (!validatePushPreferences(data)) throw new Error("That push preference was not saved. Check your connection and try again.");
+    if (enabled) void saveTimeZone(session);
     const latest = await getSession().catch(() => null);
     if (latest?.user?.id !== session.user.id) throw new Error("The signed-in account changed. Reload Settings to confirm the saved preference.");
     return data;
+  }
+
+  async function sendTestNotification() {
+    if (currentPermission() !== "granted") throw new Error("Allow notifications for this site before sending a test.");
+    const session = await getSession();
+    const userId = session?.user?.id;
+    const instanceId = userId && identity ? await identity.getExisting(userId) : null;
+    if (!userId || !instanceId) throw new Error("Enable push notifications on this browser first.");
+    const state = await readDeviceState(instanceId, userId);
+    if (!state?.ok || state.state !== "active" || state.app_consent !== true) throw new Error("This browser needs active notification consent. Choose Enable on this device first.");
+    await getFirebaseMessaging();
+    const result = await edgeRequest("push-send-test", { client_instance_id: instanceId }, userId);
+    if (result?.ok !== true) throw new Error("The test notification could not be confirmed as sent.");
+    return result;
   }
 
   async function deactivateBeforeSignOut(userId) {
@@ -657,6 +694,7 @@ if ("serviceWorker" in navigator && (location.protocol === "https:" || ["localho
         const { messaging, messagingSdk } = await getFirebaseMessaging();
         await installFidListener(messaging, messagingSdk);
         await messagingSdk.register(messaging, { vapidKey: firebaseWebConfig.vapidKey, serviceWorkerRegistration: registration });
+        void saveTimeZone(session);
       });
     } catch { /* Keep the consent state; retry the global Firebase registration on the next page/session event. */ }
   }
@@ -708,6 +746,17 @@ if ("serviceWorker" in navigator && (location.protocol === "https:" || ["localho
       }
     };
     Object.defineProperty(auth, "__netraPushWrapped", { value: true, configurable: false });
+  }
+
+  async function pauseCurrentDevice() {
+    const session = await getSession();
+    const userId = session?.user?.id;
+    const instanceId = userId && identity ? await identity.getExisting(userId) : null;
+    const state = instanceId ? await readDeviceState(instanceId, userId) : null;
+    if (!state?.ok || ["not_registered", "revoked"].includes(state.state)) throw new Error("Push notifications aren’t on for this device.");
+    const result = await pauseRegisteredDevice(instanceId, Number(state.generation));
+    if (!result?.ok || result.confirmed !== true) throw new Error("The server did not confirm that this device was paused. Try again.");
+    return result;
   }
 
   async function revokeCurrentDevice() {
@@ -866,9 +915,11 @@ if ("serviceWorker" in navigator && (location.protocol === "https:" || ["localho
     revokeCurrentDevice,
     listDevices,
     isCurrentDevice,
+    pauseCurrentDevice,
     pauseRegisteredDevice,
     getNotificationPreferences,
     setNotificationPreference,
+    sendTestNotification,
     getPermission: currentPermission,
     reconcilePermission,
     retryPendingDeactivations,
@@ -973,10 +1024,25 @@ if ("serviceWorker" in navigator && (location.protocol === "https:" || ["localho
       } finally { deviceRevoke.disabled = false; }
       return;
     }
+    const test = event.target.closest("[data-push-test]");
+    if (test) {
+      const wrapper = test.closest("[data-push-settings]");
+      const status = wrapper?.querySelector("[data-push-status]");
+      if (!status || test.disabled) return;
+      test.disabled = true;
+      status.textContent = "Sending a test notification to this browser…";
+      try {
+        await sendTestNotification();
+        status.textContent = "Test notification sent. Check this browser's notifications.";
+      } catch (error) {
+        status.textContent = error instanceof Error ? error.message : "The test notification could not be sent.";
+      } finally { test.disabled = false; }
+      return;
+    }
     const enable = event.target.closest("[data-push-register]");
-    const revoke = event.target.closest("[data-push-revoke]");
+    const pause = event.target.closest("[data-push-pause]");
     const recover = event.target.closest("[data-push-recover]");
-    const button = enable || revoke || recover;
+    const button = enable || pause || recover;
     if (!button) return;
     const wrapper = button.closest("[data-push-settings]");
     const status = wrapper?.querySelector("[data-push-status]");
@@ -992,15 +1058,15 @@ if ("serviceWorker" in navigator && (location.protocol === "https:" || ["localho
         await registerCurrentDevice();
         status.textContent = "Firebase registration started. NetraOS is waiting for secure server confirmation.";
       } else {
-        status.textContent = "Revoking push consent…";
-        const result = await revokeCurrentDevice();
-        status.textContent = result?.ok ? "Push consent was revoked for this device." : "Push consent could not be confirmed as revoked.";
+        status.textContent = "Pausing this device…";
+        await pauseCurrentDevice();
+        status.textContent = "Notifications are paused on this device. Choose Enable to turn them back on.";
       }
     } catch (error) {
       status.textContent = error instanceof Error ? error.message : "Push settings could not be updated.";
     } finally {
       button.disabled = false;
-      const peer = wrapper?.querySelector(enable ? "[data-push-revoke]" : "[data-push-register]");
+      const peer = wrapper?.querySelector(enable ? "[data-push-pause]" : "[data-push-register]");
       if (peer) peer.disabled = false;
     }
   });

@@ -2,7 +2,7 @@
   "id": "./",
   "name": "NetraOS — Your Financial Operating System",
   "short_name": "NetraOS",
-  "description": "A private financial workspace stored in your browser.",
+  "description": "A private financial workspace, saved to your online account.",
   "start_url": "./",
   "scope": "./",
   "display": "standalone",

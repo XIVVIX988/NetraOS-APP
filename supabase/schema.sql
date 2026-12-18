@@ -232,6 +232,10 @@ begin
   ] loop
     execute format('delete from public.%I where user_id = $1', table_name) using auth.uid();
   end loop;
+  -- Present only once the push notification migrations are installed.
+  if to_regprocedure('netra_private.push_forget_user(uuid)') is not null then
+    execute 'select netra_private.push_forget_user($1)' using auth.uid();
+  end if;
 end;
 $$;
 

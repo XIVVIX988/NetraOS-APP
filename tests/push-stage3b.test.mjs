@@ -142,7 +142,7 @@ test("push settings distinguish browser categories from existing in-app reminder
   assert.match(settingsSource, /data-push-preference="financial_alerts"/);
   assert.match(settingsSource, /data-push-preference="reminders"/);
   assert.match(settingsSource, /Account and security[\s\S]*?Always enabled/);
-  assert.match(settingsSource, /Quest milestones[\s\S]*?In-app notices/);
+  assert.match(settingsSource, /Separate from in-app reminders above/);
   assert.match(settingsSource, /Announcements and offers/);
 });
 

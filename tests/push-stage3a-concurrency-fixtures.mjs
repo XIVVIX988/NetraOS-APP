@@ -24,7 +24,7 @@ export async function makeConcurrencyFixture(scenario) {
 
   const dev = Array.from({ length: 4 }, () => id());
   const fidA = fid("a"), fidB = fid("b"), fpA = fingerprint("a"), fpB = fingerprint("b");
-  let setup = `create schema ${schema};\ncreate table ${schema}.gate(singleton boolean primary key default true, arrivals integer not null default 0);\ninsert into ${schema}.gate default values;\ncreate table ${schema}.config_snapshot as select firebase_app_id, enabled from netra_private.push_firebase_config where singleton;\ncreate table ${schema}.keyring_snapshot as select current_version, accepted_versions from netra_private.push_fingerprint_keyring where singleton;\ninsert into auth.users(id,aud,role,email,encrypted_password,raw_app_meta_data,raw_user_meta_data) values ${userSeed};\ndo $$ declare old_id text; begin select firebase_app_id into old_id from netra_private.push_firebase_config where singleton; perform netra_private.provision_push_firebase_app(old_id,false); perform netra_private.provision_push_firebase_app('netra-test-app',true); end $$;\nselect netra_private.provision_push_fingerprint_keyring('v1',array['v1']);`;
+  let setup = `create schema ${schema};\ncreate table ${schema}.gate(singleton boolean primary key default true, arrivals integer not null default 0);\ninsert into ${schema}.gate default values;\ncreate table ${schema}.config_snapshot as select firebase_app_id, enabled from netra_private.push_firebase_config where singleton;\ncreate table ${schema}.keyring_snapshot as select current_version, accepted_versions from netra_private.push_fingerprint_keyring where singleton;\ninsert into auth.users(id,aud,role,email,encrypted_password,raw_app_meta_data,raw_user_meta_data) values ${userSeed};\ndo $$ declare old_id text; begin select firebase_app_id into old_id from netra_private.push_firebase_config where singleton; perform netra_private.provision_push_firebase_app(old_id,false); perform netra_private.provision_push_firebase_app('netra-test-app',false); perform netra_private.provision_push_firebase_app('netra-test-app',true); end $$;\nselect netra_private.provision_push_fingerprint_keyring('v1',array['v1']);`;
   let sessionA = "", sessionB = "", assertion = "";
   const finalSql = query => `${query.trim().replace(/;?$/, ";")}\n`;
   const assertBoolean = expression => `select case when (${expression}) then 'true' else 'false' end;`;
@@ -63,7 +63,7 @@ export async function makeConcurrencyFixture(scenario) {
     case "Firebase configuration rotation versus registration": {
       const d=dev[0]; setup += `\n${await seedPending(userA,d)}`;
       sessionA = `${gateWait}\n${register(userA,d,1,fidA,fpA,id())}`;
-      sessionB = `${gateWait}\n${tx(`do $$ declare old_id text; begin select firebase_app_id into old_id from netra_private.push_firebase_config where singleton; perform netra_private.provision_push_firebase_app(old_id,false); perform netra_private.provision_push_firebase_app('netra-test-app-rotated',true); end $$;`)}`;
+      sessionB = `${gateWait}\n${tx(`do $$ declare old_id text; begin select firebase_app_id into old_id from netra_private.push_firebase_config where singleton; perform netra_private.provision_push_firebase_app(old_id,false); perform netra_private.provision_push_firebase_app('netra-test-app-rotated',false); perform netra_private.provision_push_firebase_app('netra-test-app-rotated',true); end $$;`)}`;
       assertion = assertBoolean(`(select firebase_app_id='netra-test-app-rotated' and enabled from netra_private.push_firebase_config where singleton) and exists(select 1 from netra_private.push_devices where user_id='${userA}' and client_instance_id='${d}' and registration_generation=1 and ((status='active' and fid='${fidA}' and last_registered_at is not null and exists(select 1 from netra_private.push_device_fingerprints where user_id='${userA}' and client_instance_id='${d}' and key_version='v1')) or (status='pending' and fid is null and not exists(select 1 from netra_private.push_device_fingerprints where user_id='${userA}' and client_instance_id='${d}'))))`);
       break;
     }
@@ -127,6 +127,7 @@ export async function makeConcurrencyFixture(scenario) {
       select firebase_app_id, enabled into app_id, was_enabled from ${schema}.config_snapshot;
       select firebase_app_id into live_app_id from netra_private.push_firebase_config where singleton;
       perform netra_private.provision_push_firebase_app(live_app_id,false);
+      perform netra_private.provision_push_firebase_app(app_id,false);
       perform netra_private.provision_push_firebase_app(app_id,was_enabled);
     end if;
     if to_regclass('${schema}.keyring_snapshot') is not null then

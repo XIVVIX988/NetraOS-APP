@@ -66,7 +66,7 @@ Use a local web server such as VS Code Live Server at port `5500`; do not open `
 
 1. Reload `http://127.0.0.1:5500/index.html` and create an account with an email you can open.
 2. Follow the Supabase confirmation link. NetraOS keeps the confirmed Supabase session and opens the dashboard automatically; if Supabase doesn’t return a session, sign in with your email and password.
-3. If this browser already has NetraOS records, accept the import prompt. A local migration backup is retained until the upload finishes successfully.
+3. If this browser already has NetraOS records, accept the import prompt. NetraOS is online only: the browser copy is removed after the upload is confirmed. Choosing Cancel leaves the old copy in the browser, not shown in the app, and asks again at the next sign-in. Run `npm run test:sync` after changing `js/supabase-sync.js`.
 4. Add a test record and verify it appears in the matching table in Supabase **Table Editor**.
 5. Sign in on another browser/device and check that the account data downloads there.
 
@@ -84,9 +84,9 @@ For the second-factor setup, choose a transactional sender (for example Resend o
 
 ## 6. Stage 3A push registration (local preparation only)
 
-Stage 3A adds authenticated device registration and consent storage. It does not send notifications and does not add a push handler to the service worker. Keep the existing root `service-worker.js` registration and offline cache unchanged.
+Stage 3A adds authenticated device registration and consent storage but does not send notifications. Stage 3C.1 adds the Firebase messaging handler to the existing root `service-worker.js` while preserving the app-shell cache behavior.
 
-Before enabling the Settings control, configure the **public Firebase Web app values** in `js/register-service-worker.js`: `apiKey`, `authDomain`, `projectId`, `messagingSenderId`, `appId`, and the public Web Push certificate key (`vapidKey`). These values identify the public Firebase Web app; they are not Firebase Admin credentials. The repository currently has empty placeholders, so the browser registration control remains disabled until these values are supplied.
+Before enabling the Settings control, configure the **public Firebase Web app values** in `js/firebase-web-config.js`: `apiKey`, `authDomain`, `projectId`, `messagingSenderId`, `appId`, and the public Web Push certificate key (`vapidKey`). These values identify the public Firebase Web app; they are not Firebase Admin credentials. The repository already contains these values.
 
 The Edge Functions require these Supabase secrets/environment values. Add them only through Supabase's local secret manager / Edge Function secret interface during a separately approved deployment; never commit actual values:
 
@@ -97,7 +97,7 @@ The Edge Functions require these Supabase secrets/environment values. Add them o
 - `PUSH_FID_HMAC_KEYS` — JSON object mapping key version to base64-encoded random key material (at least 32 random bytes per key). Kept only as an Edge Function secret. The Edge Function computes `lowercase-hex(HMAC-SHA-256(key, UTF-8("netraos:fid-fingerprint:v1\\0" + FID)))`; it never logs the FID, fingerprint or key.
 - `PUSH_FINGERPRINT_ROTATION_JOB_SECRET` — a separate high-entropy secret used only by the internal `push-fingerprint-rekey` operator function. It is not a user credential and must not be exposed to the browser.
 
-No Firebase service-account key or FCM send credential is required for Stage 3A. Sending credentials belong to a later delivery stage and must remain server-side.
+No Firebase service-account key or FCM send credential is required for Stage 3A. Stage 3C.1 adds a local-only self-test delivery path; its sending credentials remain server-side.
 
 Migrations are `supabase/migrations/20261118000100_push_devices.sql` and `supabase/migrations/20261118000200_push_stage3a_remediation.sql`. The second is forward-only: it closes authenticated execution of the old registration, opt-in and resume mutations; adds the versioned fingerprint keyring, rate records and operation bindings; and exposes Edge-only mutations. The browser may call only the user-scoped state/list/pause/revoke operations. Edge Functions independently validate the Supabase bearer with `/auth/v1/user`, derive the user ID from that response, then call server-only RPCs with the service credential. The database validates `auth.role() = 'service_role'` inside each definer RPC and checks Firebase app ID under the same transaction lock as mutation.
 
@@ -109,7 +109,7 @@ Key rotation uses two versions at once: add the new version to `PUSH_FID_HMAC_KE
 
 For a future configuration change, first disable push operations through the owner-only provisioning function and allow in-flight registration requests to drain. Update the Edge Function `FIREBASE_APP_ID`, update the database app ID while keeping push disabled, verify they match, then enable push operations. During the disabled interval, opt-in, resume and registration fail closed; pause and revocation remain available. The database serializes registration/config provisioning with a shared/exclusive advisory lock.
 
-The functions are `push-register-device` and `push-device-lifecycle`. Both verify the user bearer token with Supabase Auth and measure request bodies by streamed bytes. Registration, opt-in, resume and recovery derive user identity from the verified Auth response and use restricted server RPCs; pause, revoke, state and device listing use the authenticated user's JWT and derive identity with `auth.uid()`. `push-fingerprint-rekey` is operator-only, rejects browser origins, and requires its dedicated secret. Browser request bodies never contain a user ID or app ID. The approved CORS allowlist is:
+The functions are `push-register-device`, `push-device-lifecycle`, and `push-send-test`. They verify the user bearer token with Supabase Auth and measure request bodies by streamed bytes. Registration, opt-in, resume, recovery and test-send derive user identity from the verified Auth response and use restricted server RPCs; pause, revoke, state and device listing use the authenticated user's JWT and derive identity with `auth.uid()`. `push-fingerprint-rekey` is operator-only, rejects browser origins, and requires its dedicated secret. Browser request bodies never contain a user ID, FID, or app ID. The approved CORS allowlist is:
 
 - `https://xivvix988.github.io`
 - `http://127.0.0.1:5500`
@@ -136,9 +136,67 @@ The database applies per-user limits atomically under the per-user advisory tran
 
 Migration `20261119000100_push_notification_preferences.sql` adds private account-level browser push preferences. Optional categories (`financial_alerts`, `reminders`, `product_updates`, and `announcements_offers`) default to off. Account and security notices are always enabled and are not stored as a user-editable preference. The authenticated RPCs `push_get_notification_preferences()` and `push_set_notification_preference(text, boolean)` derive the account from `auth.uid()`; callers do not supply a user ID. Browser roles cannot query the private table directly. The table cascades with account deletion.
 
-These settings apply to browser push only. Existing in-app reminder settings remain separate in `user_settings`. Campaign delivery is not implemented by this stage; when sending is added, the server must enforce these preferences while selecting recipients. The Settings device list hides client instance UUIDs from visible text; internal instance IDs and current generations are still used in authenticated action payloads. Pause and revoke require server confirmation. A paused device keeps its consent and device slot; revoke is permanent for that device and clears its consent and FID. Resume is offered only from the browser being resumed.
+These settings apply to browser push only. Existing in-app reminder settings remain separate in `user_settings`. Campaign delivery is not implemented. The Settings device list hides client instance UUIDs from visible text; internal instance IDs and current generations are still used in authenticated action payloads. Pause and revoke require server confirmation. A paused device keeps its consent and device slot; revoke is permanent for that device and clears its consent and FID. Resume is offered only from the browser being resumed.
 
 Run `node --test tests/push-stage3b.test.mjs` for the focused client and migration-contract checks. Run `psql -X -v ON_ERROR_STOP=1 -f supabase/tests/push_stage3b.test.sql` only against the same confirmed disposable local Supabase/PostgreSQL database used for Stage 3A validation. This SQL test expects both Stage 3A migrations and pgTAP. It must never be pointed at the live project.
+
+#### Stage 3C.1 self-test delivery (local implementation; not deployed)
+
+`20261209000200_push_test_delivery.sql` adds a private one-minute per-device rate limit and a service-role-only RPC. The `push-send-test` Edge Function authenticates the caller with Supabase Auth, derives the user ID from that verified session, checks that Firebase app configuration is enabled, and asks the database for the FID of only that caller's active, consented browser. The browser sends only its client instance UUID; it cannot choose a recipient, FID, title, or message. Firebase credentials and FIDs remain in the Edge Function. The message text is fixed and contains no account or financial information.
+
+For local preparation, put public Firebase Web app values in `js/firebase-web-config.js`. Updating this config requires the browser to install the changed `service-worker.js`; bump its `CACHE_NAME` when preparing new Firebase values so the new worker imports them. The Edge Function additionally requires `FIREBASE_APP_ID`, `FIREBASE_PROJECT_ID`, and `FIREBASE_SERVICE_ACCOUNT_JSON` as server-side secrets. The service-account project ID must match `FIREBASE_PROJECT_ID`; grant the account only the Firebase Cloud Messaging API permission needed to send. Never put the service-account JSON in the repository, browser configuration, or chat. The public Web values are filled in; no server credentials are stored here. This implementation has not been deployed or used to contact Firebase.
+
+Apply `20261209000200_push_test_delivery.sql` only after the existing Stage 3A/3B/forward migrations on the disposable local database. The SQL behavior test is `supabase/tests/push_stage3c.test.sql`; it runs inside a transaction and rolls back its fixture rows. Run it with the same verified local `psql` connection used for the earlier pgTAP tests. The static and sender tests are included in `npm run test:push`. Live delivery still requires actual Firebase project settings, a configured and enabled database app ID, the Edge secrets above, and a deployed Edge Function; none of those external setup actions are part of this local code change.
+
+#### Stage 3D real notifications (local implementation; not deployed)
+
+`20261217000100_push_delivery.sql` adds the outbox, delivery log, reminder rules, security alerts and schedule. Applying it sends nothing.
+
+| Category | What is sent | When |
+|---|---|---|
+| Reminders | Income due today; quest deadlines and loan payoff dates 7 days and 1 day ahead | 8am to 8pm in the user's time zone |
+| Financial alerts | Recorded spending passed planned income, once per payday cycle | 8am to 8pm |
+| Account and security | Password changed, sign-in email changed, new device added | Any time |
+| Product updates, Announcements and offers | Only what the owner sends with `push_broadcast` | 8am to 8pm |
+
+Text never includes amounts or record names. Preferences and consent are checked again just before sending. Temporary failures are retried up to five times; a browser Firebase no longer knows goes back to "pending" and registers again when it next opens NetraOS. Rows are kept for 90 days.
+
+**Going live, in this order:**
+
+1. In the SQL Editor, run the push migrations in filename order: `20261118000100`, `20261118000200`, `20261119000100`, `20261208000100`, `20261209000100`, `20261209000200`, `20261217000100`.
+2. In Firebase, create a service account limited to sending Cloud Messaging messages and download its JSON key.
+3. In Supabase **Edge Functions → Secrets**, add `FIREBASE_APP_ID`, `FIREBASE_PROJECT_ID`, `FIREBASE_SERVICE_ACCOUNT_JSON`, `PUSH_FID_HMAC_KEYS`, `PUSH_FINGERPRINT_ROTATION_JOB_SECRET` and `PUSH_DISPATCH_JOB_SECRET` (a random value of at least 32 characters).
+4. Deploy `push-register-device`, `push-device-lifecycle`, `push-send-test`, `push-fingerprint-rekey` and `push-dispatch`. The last two must have JWT verification off, as set in `supabase/config.toml`; each checks its own secret.
+5. In the SQL Editor, using the same app ID as step 3:
+
+   ```sql
+   select netra_private.provision_push_fingerprint_keyring('v1', array['v1']);
+   select netra_private.provision_push_firebase_app('<FIREBASE_APP_ID>', false);
+   select netra_private.provision_push_firebase_app('<FIREBASE_APP_ID>', true);
+   ```
+
+6. Publish the site files, enable notifications in Settings on one device, and use **Send test to this browser**.
+7. When the test arrives, in **Vault** save the `PUSH_DISPATCH_JOB_SECRET` value as `netraos_push_dispatch_secret`, then start the schedule:
+
+   ```sql
+   select netra_private.push_enable_schedule('https://nqacreyemzoiarnaaska.supabase.co');
+   ```
+
+Stop all scheduled sending at any time with `select netra_private.push_disable_schedule();`.
+
+Send a product update (use `announcements_offers` for offers). The last value is a unique name; the same name is never sent twice:
+
+```sql
+select netra_private.push_broadcast('product_updates', 'New in NetraOS', 'Try the new planner.', 'dashboard', 'planner-launch');
+```
+
+See recent results:
+
+```sql
+select status, error_code, count(*) from netra_private.push_deliveries where updated_at > now() - interval '1 day' group by 1, 2;
+```
+
+iPhone and iPad receive web notifications only after NetraOS is added to the Home Screen.
 
 #### Disposable local Stage 3A verification
 

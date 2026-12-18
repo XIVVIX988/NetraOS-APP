@@ -17,7 +17,7 @@
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <link href="https://fonts.googleapis.com/css2?family=DM+Mono:wght@400;500&family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
-    <link rel="stylesheet" href="css/style.css?v=fixes-3-20261203-1" />
+    <link rel="stylesheet" href="css/style.css?v=online-only-20261217-1" />
     <link rel="stylesheet" href="css/mobile-accessibility.css?v=category-label-icons-20261115-1" />
   </head>
   <body data-user-name="Jordan Davis">
@@ -344,12 +344,14 @@
         </div>
       </section>
     </div>
-    <!-- Supabase public client configuration and local-first account synchronization. -->
+    <!-- Supabase public client configuration and online account storage. -->
     <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.105.0"></script>
     <script src="js/supabase-config.js"></script>
-    <script src="js/supabase-sync.js?v=onboarding-profile-save-20261113-1"></script>
+    <script src="js/firebase-web-config.js"></script>
+    <script src="js/app-storage.js?v=online-only-20261217-1"></script>
+    <script src="js/supabase-sync.js?v=online-only-20261217-1"></script>
     <!-- Main application logic: navigation, saved data, interactions, and report downloads. -->
-    <script src="js/scrip.js?v=fixes-3-20261203-1">
+    <script src="js/scrip.js?v=push-delivery-20261217-1">
     </script>
     <script src="js/register-service-worker.js?v=stage3a-remediation-20261118-1"></script>
   </body>

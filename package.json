@@ -8,7 +8,8 @@
   "scripts": {
     "start": "electron .",
     "dist:windows": "electron-builder --win nsis",
-    "test:push": "node --test tests/push-stage3a*.test.mjs tests/push-stage3b*.test.mjs"
+    "test:sync": "node --test tests/sync.test.mjs",
+    "test:push": "node --test --test-concurrency=1 tests/push-stage3a*.test.mjs tests/push-stage3b*.test.mjs tests/push-stage3c*.test.mjs tests/push-stage3d*.test.mjs"
   },
   "devDependencies": {
     "electron": "43.7.6",

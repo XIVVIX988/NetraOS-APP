@@ -79,6 +79,11 @@ test("all twelve concurrency cases generate independent-session SQL and scoped c
   for (const scenario of scenarios) {
     const fixture = await makeConcurrencyFixture(scenario);
     assert.match(fixture.setup, /create schema push_race_[a-f0-9]{32}/);
+    assert.match(fixture.setup, /provision_push_firebase_app\('netra-test-app',false\);\s*perform netra_private\.provision_push_firebase_app\('netra-test-app',true\)/);
+    assert.match(fixture.cleanup, /provision_push_firebase_app\(app_id,false\);\s*perform netra_private\.provision_push_firebase_app\(app_id,was_enabled\)/);
+    if (scenario === "Firebase configuration rotation versus registration") {
+      assert.match(fixture.sessionB, /provision_push_firebase_app\('netra-test-app-rotated',false\);\s*perform netra_private\.provision_push_firebase_app\('netra-test-app-rotated',true\)/);
+    }
     assert.match(fixture.sessionA, /arrivals=arrivals\+1/);
     assert.match(fixture.sessionB, /arrivals=arrivals\+1/);
     assert.match(fixture.sessionA, /begin;/i);

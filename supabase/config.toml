@@ -417,6 +417,14 @@ s3_access_key = "env(S3_ACCESS_KEY)"
 # Configures AWS_SECRET_ACCESS_KEY for S3 bucket
 s3_secret_key = "env(S3_SECRET_KEY)"
 
+# These two are called by the schedule or the owner with their own secret, not a
+# user's sign-in token. Each checks that secret itself.
+[functions.push-dispatch]
+verify_jwt = false
+
+[functions.push-fingerprint-rekey]
+verify_jwt = false
+
 # pg-delta is the schema diff engine for db diff / db pull.
 # Set enabled = false to fall back to the legacy migra engine.
 [experimental.pgdelta]

@@ -2,7 +2,7 @@
 begin;
 create extension if not exists pgtap with schema extensions;
 set local search_path = extensions, public, netra_private, auth;
-select plan(23);
+select plan(25);
 
 insert into auth.users(id, aud, role, email, encrypted_password, raw_app_meta_data, raw_user_meta_data)
 values
@@ -26,6 +26,8 @@ select is((public.push_edge_register('aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa','111
 select is((public.push_edge_opt_in('aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa','33333333-3333-4333-8333-333333333333','push-consent-v1','71111111-1111-4111-8111-111111111111','test-netra-app-id')->>'state'),'pending','second device reserves slot');
 select is((public.push_edge_opt_in('aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa','44444444-4444-4444-8444-444444444444','push-consent-v1','81111111-1111-4111-8111-111111111111','test-netra-app-id')->>'state'),'pending','third device reserves final slot');
 select is((public.push_edge_opt_in('aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa','55555555-5555-4555-8555-555555555555','push-consent-v1','91111111-1111-4111-8111-111111111111','test-netra-app-id')->>'code'),'DEVICE_LIMIT','fourth device is refused');
+select is((select count(*)::integer from netra_private.push_device_operations where user_id='aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa' and operation_id='91111111-1111-4111-8111-111111111111'),1,'device-limit rejection is retained for idempotent retry');
+select is((public.push_edge_opt_in('aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa','55555555-5555-4555-8555-555555555555','push-consent-v1','91111111-1111-4111-8111-111111111111','test-netra-app-id')->>'code'),'DEVICE_LIMIT','device-limit retry replays the original result');
 select is((public.push_edge_resume('aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa','11111111-1111-4111-8111-111111111111',2,'a1111111-1111-4111-8111-111111111111','test-netra-app-id')->>'registration_required')::boolean,true,'resume reuses its paused slot while three slots are occupied');
 select is((public.push_edge_resume('aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa','11111111-1111-4111-8111-111111111111',2,'b1111111-1111-4111-8111-111111111111','test-netra-app-id')->>'code'),'STALE_GENERATION','delayed resume is rejected after the first resume advanced generation');
 select is((public.push_edge_register('aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa','33333333-3333-4333-8333-333333333333',1,'cAAAAAAAAAAAAAAAAAAAAA','[{"version":"v1","fingerprint":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"}]'::jsonb,'c1111111-1111-4111-8111-111111111111','test-netra-app-id')->>'code'),'FID_ALREADY_CLAIMED','an FID cannot be claimed by a second device');

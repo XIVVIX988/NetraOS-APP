@@ -1,4 +1,6 @@
 // Copy and call-to-action text for sections being built out.
+// Account data is kept in memory and saved online; see app-storage.js.
+const appStorage = window.NetraStorage;
 const pageDescriptions = {
   Inventory: {
     eyebrow: "YOUR BALANCE SHEET",
@@ -737,7 +739,11 @@ function updateAssetBalancesDaily() {
       changed = true;
     }
   }
-  if (changed) saveInventoryEntries(entries);
+  if (changed) {
+    // Tell sync this was interest, not an edit, so it can't replace a newer balance.
+    window.NetraSupabase?.noteAutomaticGrowth?.(getInventoryEntries(), entries);
+    saveInventoryEntries(entries);
+  }
   // Reconcile linked quest progress on every refresh, including when no daily
   // growth ran. This repairs stale local or freshly synced quest values.
   const questProgressChanged = syncLinkedInventoryQuests(entries);
@@ -831,7 +837,7 @@ const displayCurrencies = {
 
 // Resolve the selected report window and summarize income, budgets, and spending.
 function getReportPeriod() {
-  const saved = localStorage.getItem(reportPeriodStorageKey);
+  const saved = appStorage.getItem(reportPeriodStorageKey);
   return ["This month", "Last month", "Year to date"].includes(saved) ? saved : "This month";
 }
 
@@ -1018,14 +1024,14 @@ function setAccent(accent) {
 
 function getStoredProfile() {
   try {
-    return JSON.parse(localStorage.getItem(profileStorageKey) || "null");
+    return JSON.parse(appStorage.getItem(profileStorageKey) || "null");
   } catch {
     return null;
   }
 }
 
 function saveStoredProfile(profile) {
-  localStorage.setItem(profileStorageKey, JSON.stringify(profile));
+  appStorage.setItem(profileStorageKey, JSON.stringify(profile));
 }
 
 function longOrdinalDate(dateValue) {
@@ -1042,7 +1048,7 @@ function ordinalDay(day) {
 
 function getStoredSettings() {
   try {
-    const saved = JSON.parse(localStorage.getItem(settingsStorageKey) || "{}");
+    const saved = JSON.parse(appStorage.getItem(settingsStorageKey) || "{}");
     const themeMode = ["light", "dark", "system"].includes(saved.themeMode) ? saved.themeMode : saved.darkMode ? "dark" : "light";
     return {
       alwaysShowCents: Boolean(saved.alwaysShowCents),
@@ -1087,7 +1093,7 @@ function getStoredSettings() {
 // Appearance choices save the moment they are picked, so they never wait for "Save changes".
 function saveSettingsPatch(patch) {
   try {
-    localStorage.setItem(settingsStorageKey, JSON.stringify({ ...getStoredSettings(), ...patch }));
+    appStorage.setItem(settingsStorageKey, JSON.stringify({ ...getStoredSettings(), ...patch }));
   } catch {
     showToast("Couldn’t save that change. Please try again.");
     return false;
@@ -1130,8 +1136,8 @@ function applyStoredSettings(themeModeOverride = "") {
 // Keep a short, local-only history of security-relevant actions without recording financial values.
 function getSecurityAuditLog() {
   try {
-    const entries = JSON.parse(localStorage.getItem(securityAuditStorageKey) || "[]");
-    return Array.isArray(entries) ? entries.filter(item => item && typeof item === "object" && typeof item.id === "string" && typeof item.name === "string" && ["asset", "liability"].includes(item.type)) : [];
+    const entries = JSON.parse(appStorage.getItem(securityAuditStorageKey) || "[]");
+    return Array.isArray(entries) ? entries.filter(item => item && typeof item === "object" && typeof item.action === "string" && typeof item.at === "string") : [];
   } catch {
     return [];
   }
@@ -1179,7 +1185,7 @@ function recordSecurityAudit(action) {
       .filter(item => Number.isFinite(Date.parse(item.at)) && Date.parse(item.at) >= retentionStart)
       .sort((a, b) => Date.parse(b.at) - Date.parse(a.at))
       .slice(0, 2000);
-    localStorage.setItem(securityAuditStorageKey, JSON.stringify(retained));
+    appStorage.setItem(securityAuditStorageKey, JSON.stringify(retained));
   } catch {
     // Audit history is a convenience and must never block an app action.
   }
@@ -1375,25 +1381,25 @@ async function verifyAccountPassword(password) {
 }
 
 function getSessionLastActivityAt() {
-  try { return Number(localStorage.getItem(sessionLastActivityStorageKey)) || 0; } catch { return 0; }
+  try { return Number(appStorage.getItem(sessionLastActivityStorageKey)) || 0; } catch { return 0; }
 }
 
 function clearSessionInactivityTracking() {
   window.clearTimeout(sessionLogoutTimer);
   sessionLogoutTimer = 0;
-  try { localStorage.removeItem(sessionLastActivityStorageKey); } catch { /* Activity tracking is cleared in memory. */ }
+  try { appStorage.removeItem(sessionLastActivityStorageKey); } catch { /* Activity tracking is cleared in memory. */ }
 }
 
 function getPinFailureCount() {
-  try { return Math.max(0, Math.min(3, Number(localStorage.getItem(pinFailuresStorageKey)) || 0)); } catch { return 0; }
+  try { return Math.max(0, Math.min(3, Number(appStorage.getItem(pinFailuresStorageKey)) || 0)); } catch { return 0; }
 }
 
 function setPinFailureCount(count) {
-  try { localStorage.setItem(pinFailuresStorageKey, String(Math.max(0, Math.min(3, count)))); } catch { /* Keep the current-screen attempt count if storage is unavailable. */ }
+  try { appStorage.setItem(pinFailuresStorageKey, String(Math.max(0, Math.min(3, count)))); } catch { /* Keep the current-screen attempt count if storage is unavailable. */ }
 }
 
 function clearPinFailureCount() {
-  try { localStorage.removeItem(pinFailuresStorageKey); } catch { /* Expired in memory as well. */ }
+  try { appStorage.removeItem(pinFailuresStorageKey); } catch { /* Expired in memory as well. */ }
 }
 
 function endSessionForInactivity() {
@@ -1405,7 +1411,7 @@ function endSessionForInactivity() {
   window.clearInterval(assetGrowthTimer);
   assetGrowthTimer = 0;
   clearSessionInactivityTracking();
-  try { localStorage.removeItem(sessionStorageKey); } catch { /* Legacy marker only. */ }
+  try { appStorage.removeItem(sessionStorageKey); } catch { /* Legacy marker only. */ }
   document.querySelector("#security-lock-screen")?.remove();
   if (window.NetraSupabase?.enabled) {
     window.NetraSupabase.signOut({ scope: "local" }).catch(error => {
@@ -1423,7 +1429,7 @@ function scheduleSessionLogout({ markActivity = false } = {}) {
   let lastActivityAt = getSessionLastActivityAt();
   if (markActivity || !lastActivityAt) {
     lastActivityAt = Date.now();
-    try { localStorage.setItem(sessionLastActivityStorageKey, String(lastActivityAt)); } catch { /* Keep the timer active for this session. */ }
+    try { appStorage.setItem(sessionLastActivityStorageKey, String(lastActivityAt)); } catch { /* Keep the timer active for this session. */ }
   }
   const remaining = sessionInactivityLimitMs - (Date.now() - lastActivityAt);
   if (remaining <= 0) {
@@ -1438,7 +1444,6 @@ function scheduleAutoLock() {
   window.clearTimeout(autoLockTimer);
   const settings = getStoredSettings();
   if ((!settings.localPinHash && !settings.accountPinEnabled) || !settings.lockTimeoutMinutes || appShell.hidden) return;
-  if (settings.accountPinEnabled && !settings.localPinHash && !navigator.onLine) return;
   if (!localAppSessionActive) return;
   autoLockTimer = window.setTimeout(lockWorkspace, settings.lockTimeoutMinutes * 60 * 1000);
 }
@@ -1447,7 +1452,6 @@ function lockWorkspace({ onLaunch = false, onBackground = false } = {}) {
   if (appShell.hidden) return;
   const settings = getStoredSettings();
   if ((!settings.localPinHash && !settings.accountPinEnabled) || (!onLaunch && !onBackground && !settings.lockTimeoutMinutes)) return;
-  if (settings.accountPinEnabled && !settings.localPinHash && !navigator.onLine) return;
   window.clearTimeout(autoLockTimer);
   appShell.hidden = true;
   publicShell.hidden = true;
@@ -1493,7 +1497,7 @@ function lockWorkspace({ onLaunch = false, onBackground = false } = {}) {
     error.textContent = "For your security, we’ve signed you out for one minute. Please sign in again in a minute.";
     error.hidden = false;
     const lockedUntil = Date.now() + 60 * 1000;
-    try { localStorage.setItem(pinLockoutStorageKey, String(lockedUntil)); } catch { /* Keep the current-screen lockout even without writable storage. */ }
+    try { appStorage.setItem(pinLockoutStorageKey, String(lockedUntil)); } catch { /* Keep the current-screen lockout even without writable storage. */ }
     recordSecurityAudit("Signed out after repeated incorrect PIN attempts");
     localAppSessionActive = false;
     clearSessionInactivityTracking();
@@ -1504,7 +1508,7 @@ function lockWorkspace({ onLaunch = false, onBackground = false } = {}) {
       });
     }
     window.setTimeout(() => {
-      try { localStorage.removeItem(pinLockoutStorageKey); } catch { /* The in-memory lockout has expired. */ }
+      try { appStorage.removeItem(pinLockoutStorageKey); } catch { /* The in-memory lockout has expired. */ }
       clearPinFailureCount();
       lockScreen.remove();
       showPublicPage("login");
@@ -1601,7 +1605,7 @@ function showPinLockoutScreen(until) {
       return;
     }
     window.clearInterval(timer);
-    try { localStorage.removeItem(pinLockoutStorageKey); } catch { /* Expired in memory as well. */ }
+    try { appStorage.removeItem(pinLockoutStorageKey); } catch { /* Expired in memory as well. */ }
     clearPinFailureCount();
     lockScreen.remove();
     showPublicPage("login");
@@ -1732,18 +1736,18 @@ function getLegalDocument(page) {
     <h2>Information collected or stored</h2><p>Information you provide includes your name, username, email address, password when you use email-and-password sign-in, basic profile details provided by Google if you choose Google sign-in, optional phone number, optional profile details such as date of birth and sex, and profile photo. Account records also include an account identifier, authentication session, and the accepted Terms version and time. NetraOS stores financial entries (assets, liabilities, income, budgets, spending, and tax-planning inputs), quests, progress and achievements, preferences, cookie choices, and limited security activity such as actions recorded in the app. Supabase Auth handles authentication; NetraOS does not store your password in its application profile. The app does not request or process payment card details, and it has no payment processor.</p>
     <h2>Technical data and provider logs</h2><p>When your browser connects to NetraOS, Supabase, Google for authentication if you choose Google sign-in, the Supabase client CDN, or Google Fonts, the relevant service may receive technical request data such as your IP address, browser and device information, requested resource, and request time as part of delivering and securing the connection. The NetraOS application does not read or store your IP address or use it for profiling. The website host and service providers may keep server or security logs under their own settings and policies; the NetraOS operator does not control all such logs.</p>
     <h2>Why information is used</h2><p>Information is used to create and secure your account, display and calculate the financial views and estimates you request, save preferences, synchronize your records, record required consent choices, and protect the service. The Contact form prepares a message in your email application; it is not sent to NetraOS until you choose to send it. Information you provide is needed for the features that use it; optional phone and profile details can be left blank. NetraOS does not use your information for profiling or automated decisions that produce legal or similarly significant effects. Security and service operation may require limited processing by providers.</p>
-    <h2>Storage and service providers</h2><p>NetraOS keeps a local working copy in your browser. When you are signed in and online, account data is sent to the Supabase project connected to this app for authentication, database storage, and synchronization. If you select Google sign-in, Google handles the authentication step and shares basic profile information with Supabase Auth to establish your account. The project owner selects its hosting region and configuration; provider processing locations may be outside your country, so check the connected project's settings and provider terms for current locations and safeguards. The configured web deployment uses GitHub Pages, loads the Supabase client from jsDelivr, and may load fonts from Google Fonts. These services may receive request metadata such as IP address and browser details. Email, phone, WhatsApp, social media, and your device's share service receive information only when you choose to open them and send or share something. NetraOS does not sell personal information, share it for cross-context behavioral advertising, run advertising pixels, or use an analytics service in this version.</p>
-    <h2>Cookies and similar storage</h2><p>NetraOS currently uses essential browser storage, including local storage for your working records, settings, and consent choice, and Supabase Auth browser storage for your sign-in session. These features support functions you request. This version sets no analytics or marketing cookies, tracking pixels, or performance telemetry. Details and browser controls are in the <a href="#cookies" data-public-action="cookies">Cookie Policy</a>.</p>
-    <h2>Security and retention</h2><p>Cloud requests use HTTPS to the configured Supabase service. Supabase Auth handles password authentication, and Supabase database access policies are used to restrict account records. Browser-local records are not encrypted by NetraOS; the optional PIN hides the workspace but does not encrypt data. Security and availability also depend on the website host and Supabase project configuration. Local copies remain until you clear browser data or reset the app. Synced account records are retained in the connected project while the account is active and until a deletion request succeeds or they are otherwise removed. Provider logs and backups may follow provider retention practices.</p>
+    <h2>Storage and service providers</h2><p>NetraOS works online. Your account data is kept in memory while the app is open and is sent to the Supabase project connected to this app for authentication, database storage, and synchronization. If you select Google sign-in, Google handles the authentication step and shares basic profile information with Supabase Auth to establish your account. The project owner selects its hosting region and configuration; provider processing locations may be outside your country, so check the connected project's settings and provider terms for current locations and safeguards. The configured web deployment uses GitHub Pages, loads the Supabase client from jsDelivr, and may load fonts from Google Fonts. These services may receive request metadata such as IP address and browser details. Email, phone, WhatsApp, social media, and your device's share service receive information only when you choose to open them and send or share something. NetraOS does not sell personal information, share it for cross-context behavioral advertising, run advertising pixels, or use an analytics service in this version.</p>
+    <h2>Cookies and similar storage</h2><p>NetraOS currently uses essential browser storage, including local storage for device preferences, the optional device PIN check, and your consent choice, and Supabase Auth browser storage for your sign-in session. These features support functions you request. This version sets no analytics or marketing cookies, tracking pixels, or performance telemetry. Details and browser controls are in the <a href="#cookies" data-public-action="cookies">Cookie Policy</a>.</p>
+    <h2>Security and retention</h2><p>Cloud requests use HTTPS to the configured Supabase service. Supabase Auth handles password authentication, and Supabase database access policies are used to restrict account records. Financial records are not saved in your browser. Records saved there by an earlier version remain until they are uploaded to your account or you clear them. The optional PIN hides the workspace but does not encrypt data. Security and availability also depend on the website host and Supabase project configuration. Account records are retained in the connected project while the account is active and until a deletion request succeeds or they are otherwise removed. Provider logs and backups may follow provider retention practices.</p>
     <h2>Your choices and rights</h2><p>You can review and correct profile and financial details in Settings, export data, clear this device's browser copy, or request deletion of your account and synced records. Under Kenya's Data Protection Act, where it applies, data subject rights include being informed about use, access, objection to processing, correction of false or misleading data, and deletion of false or misleading data. California privacy laws, where they apply, may provide rights to know/access, correct, delete, and opt out of sale or sharing; NetraOS does not sell personal information or share it for cross-context behavioral advertising. Other laws, including European data protection law where it applies, may provide rights such as erasure, restriction, portability, objection, and withdrawing consent where processing relies on consent. Contact <a href="mailto:hello@netraos.co.ke">hello@netraos.co.ke</a> to make a privacy request; use <a href="mailto:security@netraos.io">security@netraos.io</a> for a security issue. Factory reset clears this device's app data and requests removal of synced database records but keeps the Supabase Auth identity. Permanent account deletion removes the Auth identity and linked synced records after the app confirms success. Exported files and copies on other devices are not erased automatically.</p>
     <h2>Contact and regulator</h2><p>NetraOS is operated from Kenya. You may contact the Office of the Data Protection Commissioner (ODPC) in Kenya for information about its role and complaint process at <a href="https://www.odpc.go.ke/">odpc.go.ke</a>, where applicable.</p>` : `
-    <h2>Storage technologies in this version</h2><p>NetraOS uses essential browser storage: local storage for your on-device working copy, preferences, and cookie choice, and browser storage used by Supabase Auth for your sign-in session. This is not an advertising or analytics cookie system. The app does not currently set analytics or marketing cookies, tracking pixels, or performance telemetry.</p>
-    <h2>Categories</h2><p><strong>Essential:</strong> Local app data, theme and account preferences, consent choice, and authentication session storage needed for functions you request. These cannot be turned off inside NetraOS without affecting saved data, sign-in, or app operation.</p><p><strong>Analytics and performance:</strong> Not active. NetraOS does not currently run analytics or performance telemetry. The preference is reserved for a possible future feature and does not activate any tracking today.</p><p><strong>Marketing and tracking:</strong> Not used. NetraOS does not use advertising pixels or behavioral advertising cookies.</p>
+    <h2>Storage technologies in this version</h2><p>NetraOS uses essential browser storage: local storage for device preferences, the optional device PIN check, and your cookie choice, and browser storage used by Supabase Auth for your sign-in session. This is not an advertising or analytics cookie system. The app does not currently set analytics or marketing cookies, tracking pixels, or performance telemetry.</p>
+    <h2>Categories</h2><p><strong>Essential:</strong> Theme and device preferences, consent choice, and authentication session storage needed for functions you request. These cannot be turned off inside NetraOS without affecting saved data, sign-in, or app operation.</p><p><strong>Analytics and performance:</strong> Not active. NetraOS does not currently run analytics or performance telemetry. The preference is reserved for a possible future feature and does not activate any tracking today.</p><p><strong>Marketing and tracking:</strong> Not used. NetraOS does not use advertising pixels or behavioral advertising cookies.</p>
     <h2>Consent choices</h2><p>Because this version uses only essential storage, no non-essential cookie or tracker is placed by NetraOS. The banner lets you accept or reject optional future analytics storage; your choice is recorded in essential local storage. If an optional category is introduced, it must remain disabled until you affirmatively allow it. You can reopen Manage cookie preferences at any time to change your choice.</p>
-    <h2>Manage or clear browser storage</h2><p>Use the app's Manage cookie preferences control to review your choice. The preference remains in this browser until you change it or clear site data. You can also use your browser's privacy or site settings to clear or block site data, cookies, and local storage. Blocking essential storage may prevent sign-in, synchronization, or local saving from working. Clearing site data removes this browser's local copy and consent choice, but does not delete your synced account records, other device copies, or downloaded exports; use Settings for account and data deletion.</p>
+    <h2>Manage or clear browser storage</h2><p>Use the app's Manage cookie preferences control to review your choice. The preference remains in this browser until you change it or clear site data. You can also use your browser's privacy or site settings to clear or block site data, cookies, and local storage. Blocking essential storage may prevent sign-in from working. Clearing site data removes this browser's preferences and consent choice, and any records an earlier version saved here that were not uploaded. It does not delete your online account records or downloaded exports; use Settings for account and data deletion.</p>
     <h2>Third-party storage</h2><p>Supabase Auth stores the sign-in session in browser storage. The website host, CDN, font provider, browser, or operating system may use their own technologies or logs. Review their policies and settings for details; NetraOS does not control those provider technologies. See the <a href="#privacy" data-public-action="privacy">Privacy Policy</a> for providers and information handling.</p>
     <h2>Contact</h2><p>For questions about cookies or privacy, email <a href="mailto:hello@netraos.co.ke">hello@netraos.co.ke</a>. For security concerns, email <a href="mailto:security@netraos.io">security@netraos.io</a>.</p>`;
-  return { title, content, updated: "October 18, 2026", isTerms, isPrivacy, isCookies };
+  return { title, content, updated: "December 17, 2026", isTerms, isPrivacy, isCookies };
 }
 
 function renderLegalPage(page) {
@@ -1880,7 +1884,7 @@ function showPhoneSplash() {
     if (localAppSessionActive || !appShell.hidden) return;
     if (!phoneNavQuery.matches) { showPublicPage("landing"); return; }
     let introSeen = false;
-    try { introSeen = localStorage.getItem(phoneIntroStorageKey) === "true"; } catch { /* Treat unavailable storage as a first visit. */ }
+    try { introSeen = appStorage.getItem(phoneIntroStorageKey) === "true"; } catch { /* Treat unavailable storage as a first visit. */ }
     if (introSeen) showPhoneWelcome();
     else showPhoneIntro();
   }, 3850);
@@ -1925,7 +1929,7 @@ function showPhoneIntro() {
   const progress = publicShell.querySelector("[data-intro-progress]");
   let active = 0;
   const finish = () => {
-    try { localStorage.setItem(phoneIntroStorageKey, "true"); } catch { /* Continue even when browser storage is unavailable. */ }
+    try { appStorage.setItem(phoneIntroStorageKey, "true"); } catch { /* Continue even when browser storage is unavailable. */ }
     showPhoneWelcome();
   };
   let moving = false;
@@ -2365,7 +2369,7 @@ function renderSettingsPage() {
     .sort((a, b) => b.timestamp - a.timestamp)
     .slice(0, 3);
   let privacyEnabled = false;
-  try { privacyEnabled = localStorage.getItem(privacyModeStorageKey) === "true"; } catch { /* Use the visible default when storage is unavailable. */ }
+  try { privacyEnabled = appStorage.getItem(privacyModeStorageKey) === "true"; } catch { /* Use the visible default when storage is unavailable. */ }
   const pushConfigured = window.NetraPush?.isConfigured?.() === true;
   const pushPermission = window.NetraPush?.getPermission?.() || "default";
   const pushRegistrationState = window.NetraPush?.getRegistrationState?.() || "unknown";
@@ -2449,15 +2453,15 @@ function renderSettingsPage() {
           <label class="settings-field"><span><strong>Overspend alert</strong><small>A tap on the shoulder if spending outruns income.</small></span><input name="budgetNotifications" type="checkbox" ${settings.budgetNotifications ? "checked" : ""}></label>
           <section class="settings-push-registration" data-push-settings aria-labelledby="push-settings-title">
             <div><strong id="push-settings-title">Phone &amp; browser pings</strong><p class="settings-disclosure">Totally optional. We only ask your browser for permission when you tap Enable.</p></div>
-            <div class="settings-inline-actions"><button class="secondary-button" type="button" data-push-register ${pushConfigured && pushRegistrationState !== "indeterminate" ? "" : "disabled"}>Enable on this device</button><button class="secondary-button" type="button" data-push-recover>Recover an old device</button><button class="secondary-button" type="button" data-push-revoke>Pause this device</button></div>
+            <div class="settings-inline-actions"><button class="secondary-button" type="button" data-push-register ${pushConfigured && pushRegistrationState !== "indeterminate" ? "" : "disabled"}>Enable on this device</button><button class="secondary-button" type="button" data-push-recover>Recover an old device</button><button class="secondary-button" type="button" data-push-pause>Pause this device</button><button class="secondary-button" type="button" data-push-test ${pushConfigured ? "" : "disabled"}>Send test to this browser</button></div>
             <p class="passkey-status" data-push-status role="status" aria-live="polite">${escapeHTML(pushStatus)}</p>
             <section class="settings-push-preferences" aria-labelledby="push-preferences-title">
               <div class="settings-push-preferences-heading"><h3 id="push-preferences-title">Pick your pings</h3><p>Choose what we’re allowed to send.</p></div>
               <div class="settings-push-preference-list" data-push-preferences aria-busy="true">
                 <p class="settings-push-preference-status" data-push-preference-status role="status" aria-live="polite">Sign in to load push preferences.</p>
-                <label class="settings-field settings-push-preference is-essential"><span><strong>Account and security</strong><small>Essential notices about sign-in, account protection, and security changes. Always enabled.</small></span><input type="checkbox" checked disabled aria-label="Account and security notifications are always enabled"></label>
-                <label class="settings-field settings-push-preference"><span><strong>Financial alerts</strong><small>Important updates about your financial activity and account records.</small></span><input type="checkbox" data-push-preference="financial_alerts" disabled aria-label="Financial alerts"></label>
-                <label class="settings-field settings-push-preference"><span><strong>Reminders</strong><small>Optional reminders related to plans, goals, and scheduled activity. Separate from in-app reminders above.</small></span><input type="checkbox" data-push-preference="reminders" disabled aria-label="Push reminders"></label>
+                <label class="settings-field settings-push-preference is-essential"><span><strong>Account and security</strong><small>Password, email and new-device changes. Always enabled.</small></span><input type="checkbox" checked disabled aria-label="Account and security notifications are always enabled"></label>
+                <label class="settings-field settings-push-preference"><span><strong>Financial alerts</strong><small>A heads-up when your spending passes your planned income.</small></span><input type="checkbox" data-push-preference="financial_alerts" disabled aria-label="Financial alerts"></label>
+                <label class="settings-field settings-push-preference"><span><strong>Reminders</strong><small>Income due today, plus quest and loan dates a week and a day ahead. Sent between 8am and 8pm. Separate from in-app reminders above.</small></span><input type="checkbox" data-push-preference="reminders" disabled aria-label="Push reminders"></label>
                 <label class="settings-field settings-push-preference"><span><strong>Product updates</strong><small>Changes and new features in NetraOS.</small></span><input type="checkbox" data-push-preference="product_updates" disabled aria-label="Product updates"></label>
                 <label class="settings-field settings-push-preference"><span><strong>Announcements and offers</strong><small>Optional NetraOS announcements and special offers.</small></span><input type="checkbox" data-push-preference="announcements_offers" disabled aria-label="Announcements and offers"></label>
               </div>
@@ -2856,7 +2860,7 @@ function showShortcutPrompt() {
 // Local data accessors keep each financial module's stored data in a consistent shape.
 function getInventoryEntries() {
   try {
-    const entries = JSON.parse(localStorage.getItem(inventoryStorageKey) || "[]");
+    const entries = JSON.parse(appStorage.getItem(inventoryStorageKey) || "[]");
     return Array.isArray(entries) ? entries.filter(item =>
       item && typeof item === "object" &&
       ["asset", "liability"].includes(item.type) &&
@@ -2871,28 +2875,28 @@ function getInventoryEntries() {
 }
 
 function saveInventoryEntries(entries) {
-  localStorage.setItem(inventoryStorageKey, JSON.stringify(entries));
+  appStorage.setItem(inventoryStorageKey, JSON.stringify(entries));
   recordDashboardNetWorth(getInventoryTotals().netWorth);
 }
 
 function recordDashboardNetWorth(value) {
   try {
-    const stored = JSON.parse(localStorage.getItem(dashboardNetWorthHistoryStorageKey) || "[]");
+    const stored = JSON.parse(appStorage.getItem(dashboardNetWorthHistoryStorageKey) || "[]");
     const history = Array.isArray(stored) ? stored.filter(item => Number.isFinite(Number(item.value))) : [];
     history.push({ at: Date.now(), value: Number(value) || 0 });
-    localStorage.setItem(dashboardNetWorthHistoryStorageKey, JSON.stringify(history.slice(-36)));
+    appStorage.setItem(dashboardNetWorthHistoryStorageKey, JSON.stringify(history.slice(-36)));
   } catch { /* Keep balance updates usable when browser storage is unavailable. */ }
 }
 
 function getDashboardNetWorthHistory(currentNetWorth) {
   let history = [];
   try {
-    const stored = JSON.parse(localStorage.getItem(dashboardNetWorthHistoryStorageKey) || "[]");
+    const stored = JSON.parse(appStorage.getItem(dashboardNetWorthHistoryStorageKey) || "[]");
     if (Array.isArray(stored)) history = stored.filter(item => Number.isFinite(Number(item.value))).slice(-36);
   } catch { /* Fall back to the current balance below. */ }
   if (!history.length) {
     history = [{ at: Date.now(), value: Number(currentNetWorth) || 0 }];
-    try { localStorage.setItem(dashboardNetWorthHistoryStorageKey, JSON.stringify(history)); } catch { /* Optional chart history. */ }
+    try { appStorage.setItem(dashboardNetWorthHistoryStorageKey, JSON.stringify(history)); } catch { /* Optional chart history. */ }
   } else {
     history[history.length - 1] = { ...history.at(-1), value: Number(currentNetWorth) || 0 };
   }
@@ -2901,7 +2905,7 @@ function getDashboardNetWorthHistory(currentNetWorth) {
 
 function getPowerUpData() {
   try {
-    const data = JSON.parse(localStorage.getItem(powerUpStorageKey) || "{}");
+    const data = JSON.parse(appStorage.getItem(powerUpStorageKey) || "{}");
     return {
       incomes: Array.isArray(data.incomes) ? data.incomes : [],
       budgets: Array.isArray(data.budgets) ? data.budgets.map(item => item.category === "Savings & investing" ? { ...item, category: "Savings" } : item) : [],
@@ -3050,7 +3054,7 @@ function renderIncomeForecast(incomes) {
 }
 
 function savePowerUpData(data) {
-  localStorage.setItem(powerUpStorageKey, JSON.stringify(data));
+  appStorage.setItem(powerUpStorageKey, JSON.stringify(data));
 }
 
 function adjustAccountBalanceForRecordChange(previous, next, kind) {
@@ -3111,7 +3115,7 @@ function getLoggedGrossIncome() {
 // Quest helpers load goals, calculate completion, and keep dashboard progress current.
 function getQuests() {
   try {
-    const saved = localStorage.getItem(questStorageKey);
+    const saved = appStorage.getItem(questStorageKey);
     if (saved !== null) {
       const quests = JSON.parse(saved);
       return Array.isArray(quests) ? quests : [];
@@ -3122,7 +3126,7 @@ function getQuests() {
 
   const starterQuest = [{ id: "emergency-fund", name: "Emergency fund", current: 0, target: 0 }];
   try {
-    localStorage.setItem(questStorageKey, JSON.stringify(starterQuest));
+    appStorage.setItem(questStorageKey, JSON.stringify(starterQuest));
   } catch {
     // Keep the starter quest visible for this session if storage is unavailable.
   }
@@ -3133,12 +3137,12 @@ function saveQuests(quests) {
   let previousQuests = [];
   let earnedIds = [];
   try {
-    previousQuests = JSON.parse(localStorage.getItem(questStorageKey) || "[]");
+    previousQuests = JSON.parse(appStorage.getItem(questStorageKey) || "[]");
     if (!Array.isArray(previousQuests)) previousQuests = [];
   } catch { /* Treat an unreadable prior list as a new quest list. */ }
-  localStorage.setItem(questStorageKey, JSON.stringify(quests));
+  appStorage.setItem(questStorageKey, JSON.stringify(quests));
   try {
-    const saved = JSON.parse(localStorage.getItem(achievementStorageKey) || "[]");
+    const saved = JSON.parse(appStorage.getItem(achievementStorageKey) || "[]");
     if (Array.isArray(saved)) earnedIds = saved.filter(id => typeof id === "string");
   } catch { /* Achievements can be rebuilt from quest progress. */ }
   const earned = new Set(earnedIds);
@@ -3158,7 +3162,7 @@ function saveQuests(quests) {
     }
   }
   if (unlocked.length) {
-    try { localStorage.setItem(achievementStorageKey, JSON.stringify([...earned])); } catch { /* The achievement still appears from its current quest progress. */ }
+    try { appStorage.setItem(achievementStorageKey, JSON.stringify([...earned])); } catch { /* The achievement still appears from its current quest progress. */ }
     unlocked.forEach(item => createInAppNotification({
       title: "Quest achievement unlocked",
       body: `${item.quest.name} reached ${item.threshold}% — ${item.label}.`,
@@ -3725,7 +3729,7 @@ function startDashboardInsightRotation() {
 // Currency helpers manage manual exchange rates, switcher labels, and formatted amounts.
 function getCurrencyState() {
   try {
-    const saved = JSON.parse(localStorage.getItem(currencyStorageKey) || "{}");
+    const saved = JSON.parse(appStorage.getItem(currencyStorageKey) || "{}");
     const rates = { KES: 1 };
     for (const code of Object.keys(displayCurrencies)) {
       const rate = Number(saved.rates?.[code]);
@@ -3738,7 +3742,7 @@ function getCurrencyState() {
 }
 
 function saveCurrencyState(state) {
-  localStorage.setItem(currencyStorageKey, JSON.stringify(state));
+  appStorage.setItem(currencyStorageKey, JSON.stringify(state));
 }
 
 function formatNavigationMonth(date) {
@@ -3872,7 +3876,7 @@ function setPrivacyMode(enabled) {
   });
   const input = document.querySelector('input[name="privacyShield"]');
   if (input) input.checked = enabled;
-  try { localStorage.setItem(privacyModeStorageKey, String(enabled)); } catch { /* Keep privacy masking active for this session. */ }
+  try { appStorage.setItem(privacyModeStorageKey, String(enabled)); } catch { /* Keep privacy masking active for this session. */ }
 }
 
 function markRequiredFields(root = document) {
@@ -3900,7 +3904,7 @@ function initializePrivacyMode() {
   if (!toggle && !netWorthToggle) return;
   let enabled = false;
   try {
-    enabled = localStorage.getItem(privacyModeStorageKey) === "true";
+    enabled = appStorage.getItem(privacyModeStorageKey) === "true";
   } catch {
     // Privacy masking remains available for this session when storage is unavailable.
   }
@@ -5754,7 +5758,7 @@ function getStatsMonthlySeries(monthCount = 6) {
 function getStatsNetWorthSnapshots(currentNetWorth) {
   let snapshots = [];
   try {
-    const stored = JSON.parse(localStorage.getItem(statsSnapshotStorageKey) || "[]");
+    const stored = JSON.parse(appStorage.getItem(statsSnapshotStorageKey) || "[]");
     if (Array.isArray(stored)) snapshots = stored.filter(item => /^\d{4}-\d{2}$/.test(item.month) && Number.isFinite(Number(item.value)));
     const key = monthKey();
     const current = { month: key, value: Number(currentNetWorth) || 0 };
@@ -5762,7 +5766,7 @@ function getStatsNetWorthSnapshots(currentNetWorth) {
     if (index >= 0) snapshots[index] = current;
     else snapshots.push(current);
     snapshots.sort((a, b) => a.month.localeCompare(b.month));
-    localStorage.setItem(statsSnapshotStorageKey, JSON.stringify(snapshots.slice(-36)));
+    appStorage.setItem(statsSnapshotStorageKey, JSON.stringify(snapshots.slice(-36)));
   } catch { /* Keep the chart usable when browser storage is unavailable. */ }
   return snapshots;
 }
@@ -6061,7 +6065,7 @@ function renderAchievementsPage() {
   });
   let previouslyEarned = [];
   try {
-    const stored = JSON.parse(localStorage.getItem(achievementStorageKey) || "[]");
+    const stored = JSON.parse(appStorage.getItem(achievementStorageKey) || "[]");
     if (Array.isArray(stored)) previouslyEarned = stored.filter(id => typeof id === "string");
   } catch { /* Continue with achievements calculated from current records. */ }
   const earnedIds = new Set(previouslyEarned);
@@ -6070,7 +6074,7 @@ function renderAchievementsPage() {
     if (item.isEarned) earnedIds.add(item.id);
   });
   try {
-    localStorage.setItem(achievementStorageKey, JSON.stringify([...earnedIds]));
+    appStorage.setItem(achievementStorageKey, JSON.stringify([...earnedIds]));
   } catch { /* Achievement display stays available if storage is unavailable. */ }
 
   const earnedCount = candidates.filter(item => item.isEarned).length;
@@ -6534,7 +6538,7 @@ function getTaxState() {
   const logged = Math.round(getLoggedGrossIncome());
   if (logged > 0) return { mode: "gross", value: logged };
   let stored = null;
-  try { stored = JSON.parse(localStorage.getItem(taxStorageKey) || "null"); } catch { stored = null; }
+  try { stored = JSON.parse(appStorage.getItem(taxStorageKey) || "null"); } catch { stored = null; }
   if (stored && Number.isFinite(Number(stored.value)) && Number(stored.value) >= 0) {
     return { mode: stored.mode === "net" ? "net" : "gross", value: Math.round(Number(stored.value)) };
   }
@@ -6543,7 +6547,7 @@ function getTaxState() {
 
 function saveTaxState(state) {
   taxSessionState = { mode: state.mode === "net" ? "net" : "gross", value: Math.round(Number(state.value) || 0) };
-  try { localStorage.setItem(taxStorageKey, JSON.stringify(state)); } catch { /* storage unavailable */ }
+  try { appStorage.setItem(taxStorageKey, JSON.stringify(state)); } catch { /* storage unavailable */ }
 }
 
 function taxScenario(state) {
@@ -7037,13 +7041,13 @@ function showToast(message) {
 
 function getInAppNotifications() {
   try {
-    const items = JSON.parse(localStorage.getItem(notificationStorageKey) || "[]");
+    const items = JSON.parse(appStorage.getItem(notificationStorageKey) || "[]");
     return Array.isArray(items) ? items.filter(item => item && typeof item === "object" && typeof item.id === "string").slice(0, 50) : [];
   } catch { return []; }
 }
 
 function saveInAppNotifications(items) {
-  try { localStorage.setItem(notificationStorageKey, JSON.stringify(items.slice(0, 50))); } catch { /* In-app notices are best-effort when browser storage is full. */ }
+  try { appStorage.setItem(notificationStorageKey, JSON.stringify(items.slice(0, 50))); } catch { /* In-app notices are best-effort when browser storage is full. */ }
   updateNotificationBadge();
 }
 
@@ -7072,7 +7076,7 @@ const notificationKeysStorageKey = "netraos-notification-keys-v1";
 let suppressNotificationChecks = false;
 
 function readNotificationKeys() {
-  try { return JSON.parse(localStorage.getItem(notificationKeysStorageKey) || "{}") || {}; } catch { return {}; }
+  try { return JSON.parse(appStorage.getItem(notificationKeysStorageKey) || "{}") || {}; } catch { return {}; }
 }
 
 function rememberNotificationKey(key) {
@@ -7081,7 +7085,7 @@ function rememberNotificationKey(key) {
   const cutoff = Date.now() - 90 * 86400000;
   Object.keys(keys).forEach(name => { if (keys[name] < cutoff) delete keys[name]; });
   keys[key] = Date.now();
-  try { localStorage.setItem(notificationKeysStorageKey, JSON.stringify(keys)); } catch { /* The visible list still prevents repeats. */ }
+  try { appStorage.setItem(notificationKeysStorageKey, JSON.stringify(keys)); } catch { /* The visible list still prevents repeats. */ }
 }
 
 function createInAppNotification({ title, body, page = "Power-Up", actionLabel = "", actionTarget = "", dedupeKey = "", preference = "" }) {
@@ -7565,7 +7569,7 @@ function showAutoLockNudge() {
     if (optOut.checked) {
       const current = getStoredSettings();
       current.autoLockPromptDismissed = true;
-      try { localStorage.setItem(settingsStorageKey, JSON.stringify(current)); } catch { showToast("Couldn’t save that preference. Please try again."); }
+      try { appStorage.setItem(settingsStorageKey, JSON.stringify(current)); } catch { showToast("Couldn’t save that preference. Please try again."); }
     }
     dialog.remove();
     if (goToSettings) {
@@ -7607,8 +7611,8 @@ function maybePromptForBackup() {
     current.lastBackupPromptAt = new Date().toISOString();
     // If the timestamp can't be saved the reminder would repeat on every
     // page load, so skip it rather than trap the user in a prompt loop.
-    try { localStorage.setItem(settingsStorageKey, JSON.stringify(current)); } catch { return; }
-    if (window.confirm("It’s time to save a local NetraOS backup. Download your data now?")) downloadAllLocalData("json");
+    try { appStorage.setItem(settingsStorageKey, JSON.stringify(current)); } catch { return; }
+    if (window.confirm("It’s time to save a NetraOS backup. Download your data now?")) downloadAllLocalData("json");
     maybePromptForBackup();
   }, delay);
 }
@@ -7617,17 +7621,17 @@ function maybePromptForBackup() {
 function downloadAllLocalData(format) {
   const settings = getStoredSettings();
   settings.lastBackupPromptAt = new Date().toISOString();
-  try { localStorage.setItem(settingsStorageKey, JSON.stringify(settings)); } catch { /* Export can continue if preference storage is unavailable. */ }
+  try { appStorage.setItem(settingsStorageKey, JSON.stringify(settings)); } catch { /* Export can continue if preference storage is unavailable. */ }
   if (format.toLowerCase() === "json") {
     recordSecurityAudit("Downloaded local data as JSON");
   }
   const data = {};
-  for (let index = 0; index < localStorage.length; index += 1) {
-    const key = localStorage.key(index);
-    if (!key?.startsWith("netraos-") || key.startsWith("netraos-sync-baseline-v1-")) continue;
-    const value = localStorage.getItem(key);
+  for (const key of appStorage.accountKeys()) {
+    const value = appStorage.getItem(key);
+    if (value === null) continue;
     try { data[key] = JSON.parse(value); } catch { data[key] = value; }
   }
+  if (data[settingsStorageKey]) for (const field of ["localPinSalt", "localPinHash", "localPinLength"]) delete data[settingsStorageKey][field];
   if (format.toLowerCase() !== "json") recordSecurityAudit(`Downloaded local data as ${format.toUpperCase()}`);
   const snapshot = { exportedAt: new Date().toISOString(), storage: data };
   if (format === "json") {
@@ -7649,7 +7653,12 @@ async function restoreLocalData(file) {
   try {
     const backup = JSON.parse(await file.text());
     const source = backup?.storage && typeof backup.storage === "object" ? backup.storage : backup;
-    const entries = Object.entries(source).filter(([key]) => key.startsWith("netraos-") && key !== sessionStorageKey);
+    const entries = Object.entries(source).filter(([key]) => appStorage.isAccountKey(key));
+    const restoredSettings = entries.find(([key]) => key === settingsStorageKey)?.[1];
+    if (restoredSettings && typeof restoredSettings === "object") {
+      const { localPinSalt, localPinHash, localPinLength } = getStoredSettings();
+      Object.assign(restoredSettings, { localPinSalt, localPinHash, localPinLength });
+    }
     if (!entries.length) throw new Error("No NetraOS records were found in that file.");
     for (const [key, value] of entries) {
       if (typeof value === "undefined" || typeof value === "function") throw new Error("The backup contains an unsupported value.");
@@ -7659,17 +7668,18 @@ async function restoreLocalData(file) {
       if (key === powerUpStorageKey && (!value || !Array.isArray(value.incomes) || !Array.isArray(value.budgets) || !Array.isArray(value.spending))) throw new Error("The monthly plan in this backup is invalid.");
       if (key === settingsStorageKey && (!value || typeof value !== "object" || Array.isArray(value))) throw new Error("Settings in this backup are invalid.");
     }
-    if (!window.confirm(`Restore ${entries.length} NetraOS records? Matching data in this browser will be replaced.`)) return;
-    const previous = new Map(entries.map(([key]) => [key, localStorage.getItem(key)]));
+    if (!window.confirm(`Restore ${entries.length} NetraOS records? Matching data in your account will be replaced.`)) return;
+    const previous = new Map(entries.map(([key]) => [key, appStorage.getItem(key)]));
     try {
-      entries.forEach(([key, value]) => localStorage.setItem(key, JSON.stringify(value)));
+      entries.forEach(([key, value]) => appStorage.setItem(key, JSON.stringify(value)));
     } catch (error) {
-      previous.forEach((value, key) => value === null ? localStorage.removeItem(key) : localStorage.setItem(key, value));
+      previous.forEach((value, key) => value === null ? appStorage.removeItem(key) : appStorage.setItem(key, value));
       throw error;
     }
-    recordSecurityAudit("Restored a local JSON backup");
+    recordSecurityAudit("Restored a JSON backup");
+    await window.NetraSupabase?.syncNow?.();
     applyStoredSettings();
-    setPrivacyMode(localStorage.getItem(privacyModeStorageKey) === "true");
+    setPrivacyMode(appStorage.getItem(privacyModeStorageKey) === "true");
     applyProfileAvatar();
     setProfileName(getStoredProfile()?.username || getStoredProfile()?.name || "Jordan Davis");
     updateCurrencySwitcher();
@@ -7941,7 +7951,7 @@ function showPreferredNamePrompt(profile) {
     skipButton.disabled = true;
     try {
       saveStoredProfile(completedProfile);
-      localStorage.setItem(settingsStorageKey, JSON.stringify(settings));
+      appStorage.setItem(settingsStorageKey, JSON.stringify(settings));
       if (hasGoal) {
         const now = new Date().toISOString();
         saveQuests([...getQuests(), {
@@ -7963,7 +7973,7 @@ function showPreferredNamePrompt(profile) {
         try { await window.NetraSupabase.saveProfile(completedProfile); }
         catch (syncError) {
           cloudProfileSaved = false;
-          console.warn("Onboarding profile saved locally; cloud sync will need another attempt:", syncError?.message || syncError);
+          console.warn("Onboarding profile is not saved online yet; it will be retried:", syncError?.message || syncError);
         }
       }
       enterApp(completedProfile, { skipTour: true });
@@ -7971,7 +7981,7 @@ function showPreferredNamePrompt(profile) {
       window.setTimeout(() => startAppTour({ force: true }), 700);
       showToast(cloudProfileSaved
         ? hasGoal ? "Your setup is complete and your first quest is ready." : "Your setup is complete. You can create a quest whenever you’re ready."
-        : "Your setup is saved on this device. Reconnect to sync your profile.");
+        : "Your setup isn’t saved online yet. Keep NetraOS open while we try again.");
     } catch {
       error.textContent = "We couldn’t save your setup. Please try again.";
       nextButton.disabled = false;
@@ -8137,7 +8147,7 @@ function showPinRecovery() {
         if (!accountPinEnabled && settings.accountPinEnabled) throw new Error("The account PIN service is unavailable, so the existing account PIN could not be replaced. Try again later.");
       }
       Object.assign(settings, localVerifier, { localPinLength: 4, accountPinEnabled });
-      localStorage.setItem(settingsStorageKey, JSON.stringify(settings));
+      appStorage.setItem(settingsStorageKey, JSON.stringify(settings));
       recordSecurityAudit("Reset inactivity PIN after account password verification");
       close();
       applyStoredSettings();
@@ -8170,11 +8180,12 @@ async function sendResetCodeEmail(to, code) {
 
 function performFactoryReset(successMessage = "NetraOS data cleared from this browser.") {
   window.clearTimeout(autoLockTimer);
-  for (const storage of [localStorage, sessionStorage]) {
+  appStorage.clearAccount();
+  for (const storage of [window.localStorage, window.sessionStorage]) {
     const keys = [];
     for (let index = 0; index < storage.length; index += 1) {
       const key = storage.key(index);
-      if (key?.startsWith("netraos-") && !(storage === localStorage && key === cookieConsentStorageKey)) keys.push(key);
+      if (key?.startsWith("netraos-") && !(storage === window.localStorage && key === cookieConsentStorageKey)) keys.push(key);
     }
     keys.forEach(key => storage.removeItem(key));
   }
@@ -9090,12 +9101,10 @@ function handleMenuChoice(action) {
     return;
   }
   if (action === "sign-out") {
-    localAppSessionActive = false;
     clearSessionInactivityTracking();
-    try { localStorage.removeItem(sessionStorageKey); } catch {}
+    try { appStorage.removeItem(sessionStorageKey); } catch {}
     window.clearTimeout(autoLockNudgeTimer);
-    if (window.NetraSupabase?.enabled) window.NetraSupabase.signOut().catch(error => console.warn("Supabase sign-out failed:", error.message));
-    showPublicPage("landing");
+    void finishSignOut();
     return;
   }
   if (action.startsWith("date:")) {
@@ -9344,7 +9353,7 @@ phoneNavQuery.addEventListener("change", event => {
   const currentPage = decodeURIComponent(window.location.hash.slice(1));
   if (event.matches && ["", "home", "welcome"].includes(currentPage)) {
     let introSeen = false;
-    try { introSeen = localStorage.getItem(phoneIntroStorageKey) === "true"; } catch { /* Treat unavailable storage as a first visit. */ }
+    try { introSeen = appStorage.getItem(phoneIntroStorageKey) === "true"; } catch { /* Treat unavailable storage as a first visit. */ }
     if (introSeen) showPhoneWelcome();
     else showPhoneIntro();
   } else if (!event.matches && ["intro", "welcome"].includes(currentPage)) {
@@ -9742,7 +9751,7 @@ document.addEventListener("submit", async event => {
     currencyState.active = desiredCurrency;
     try {
       saveCurrencyState(currencyState);
-      localStorage.setItem(settingsStorageKey, JSON.stringify(settings));
+      appStorage.setItem(settingsStorageKey, JSON.stringify(settings));
       setPrivacyMode(formData.has("privacyShield"));
       recordSecurityAudit("Updated local security and privacy settings");
       applyStoredSettings();
@@ -9798,7 +9807,7 @@ document.addEventListener("click", event => {
     publicShell.classList.toggle("theme-dark", settings.darkMode);
     document.body.classList.toggle("theme-dark", settings.darkMode);
     try {
-      localStorage.setItem(settingsStorageKey, JSON.stringify(settings));
+      appStorage.setItem(settingsStorageKey, JSON.stringify(settings));
       applyStoredSettings();
       showToast(settings.darkMode ? "Dark mode enabled." : "Light mode enabled.");
     } catch {
@@ -10552,10 +10561,10 @@ const passwordRecoveryReturn = authQuery.get("auth") === "recovery" || authCallb
 const initialPage = confirmationReturn ? "dashboard" : passwordRecoveryReturn ? "login" : decodeURIComponent(window.location.hash.slice(1));
 let activePinLockoutUntil = 0;
 try {
-  activePinLockoutUntil = Number(localStorage.getItem(pinLockoutStorageKey)) || 0;
+  activePinLockoutUntil = Number(appStorage.getItem(pinLockoutStorageKey)) || 0;
   if (activePinLockoutUntil <= Date.now()) {
     activePinLockoutUntil = 0;
-    localStorage.removeItem(pinLockoutStorageKey);
+    appStorage.removeItem(pinLockoutStorageKey);
   }
 } catch { activePinLockoutUntil = 0; }
 const appRouteByHash = { dashboard: "Dashboard", inventory: "Inventory", "power-up": "Power-Up", quests: "Quests", stats: "Stats", achievements: "Achievements", contact: "Contact", profile: "Profile", settings: "Settings" };
@@ -10569,7 +10578,7 @@ window.matchMedia("(prefers-color-scheme: dark)").addEventListener("change", () 
 });
 // Remove the legacy persistent local session marker. The workspace only opens after
 // a successful sign-in in this running app instance.
-try { localStorage.removeItem(sessionStorageKey); } catch {}
+try { appStorage.removeItem(sessionStorageKey); } catch {}
 if (passwordRecoveryReturn) {
   // Keep Supabase's access token / code in the URL until getSession() completes
   // its recovery exchange below. showPublicPage normally writes #login here.
@@ -10588,11 +10597,18 @@ if (passwordRecoveryReturn) {
 window.addEventListener("netraos-auth-event", event => {
   if (event.detail?.event === "PASSWORD_RECOVERY" && event.detail?.session) {
     activePinLockoutUntil = 0;
-    try { localStorage.removeItem(pinLockoutStorageKey); } catch { /* A verified recovery session still works if storage is unavailable. */ }
+    try { appStorage.removeItem(pinLockoutStorageKey); } catch { /* A verified recovery session still works if storage is unavailable. */ }
     clearPinFailureCount();
     window.history.replaceState(null, "", `${window.location.pathname}#login`);
     showPasswordResetForm();
   }
+});
+// Clicking a notification while NetraOS is already open goes to its page.
+navigator.serviceWorker?.addEventListener("message", event => {
+  const page = event.data?.type === "netraos-open-page" ? appRouteByHash[event.data.page] : "";
+  if (!page || !localAppSessionActive) return;
+  closeNotificationCenter();
+  showPage(page);
 });
 window.addEventListener("netraos:push-state", event => {
   if (event.detail?.state === "deactivation_unconfirmed" && event.detail?.confirmed === false) {
@@ -10601,11 +10617,99 @@ window.addEventListener("netraos:push-state", event => {
 });
 if (window.NETRAOS_LAST_AUTH_EVENT === "PASSWORD_RECOVERY") {
   activePinLockoutUntil = 0;
-  try { localStorage.removeItem(pinLockoutStorageKey); } catch { /* A verified recovery session still works if storage is unavailable. */ }
+  try { appStorage.removeItem(pinLockoutStorageKey); } catch { /* A verified recovery session still works if storage is unavailable. */ }
   clearPinFailureCount();
   window.history.replaceState(null, "", `${window.location.pathname}#login`);
   showPasswordResetForm();
 }
+// ---- Online only: nothing can be changed while it cannot be saved ----
+function showConnectionDialog() {
+  const offline = !navigator.onLine;
+  let dialog = document.querySelector("#connection-dialog");
+  if (!dialog) {
+    dialog = document.createElement("dialog");
+    dialog.id = "connection-dialog";
+    dialog.className = "connection-dialog";
+    dialog.setAttribute("aria-labelledby", "connection-title");
+    dialog.innerHTML = `<span class="section-kicker">CONNECTION NEEDED</span><h2 id="connection-title"></h2><p data-connection-copy></p><button class="public-primary" type="button" data-connection-retry>Try again</button>`;
+    dialog.addEventListener("cancel", event => event.preventDefault());
+    dialog.querySelector("[data-connection-retry]").addEventListener("click", retryConnection);
+    document.body.append(dialog);
+  }
+  const unsaved = window.NetraSupabase?.hasUnsavedChanges?.();
+  dialog.querySelector("h2").textContent = offline ? "You’re offline." : "We can’t reach NetraOS.";
+  dialog.querySelector("[data-connection-copy]").textContent = unsaved
+    ? "Your last change isn’t saved yet. Keep this page open and we’ll save it as soon as you’re connected."
+    : "NetraOS works online so your records are always up to date. We’ll continue as soon as you’re connected.";
+  // Reopening puts it above any form that is already open, without closing it.
+  if (!dialog.open) dialog.showModal();
+}
+function hideConnectionDialog() {
+  document.querySelector("#connection-dialog")?.close();
+}
+async function retryConnection() {
+  if (!navigator.onLine) return;
+  if (!localAppSessionActive) { window.location.reload(); return; }
+  if (window.NetraSupabase.hasUnsavedChanges()) {
+    try { await window.NetraSupabase.syncNow(); } catch { return; }
+  }
+  hideConnectionDialog();
+}
+let saveStatusTimer = 0;
+function showSaveStatus(text, hideAfter = 0) {
+  let status = document.querySelector("#save-status");
+  if (!status) {
+    status = document.createElement("div");
+    status.id = "save-status";
+    status.setAttribute("role", "status");
+    document.body.append(status);
+  }
+  window.clearTimeout(saveStatusTimer);
+  status.textContent = text;
+  status.hidden = !text;
+  if (hideAfter) saveStatusTimer = window.setTimeout(() => { status.hidden = true; }, hideAfter);
+}
+window.addEventListener("netraos-save-state", event => {
+  if (!localAppSessionActive) return;
+  const state = event.detail.state;
+  if (state === "unreachable") { showSaveStatus("Not saved"); showConnectionDialog(); return; }
+  if (state === "failed") { showSaveStatus("Not saved. Trying again…"); return; }
+  if (state === "saving") { showSaveStatus("Saving…"); return; }
+  showSaveStatus("Saved", 1500);
+  if (navigator.onLine) hideConnectionDialog();
+});
+window.addEventListener("offline", () => { if (localAppSessionActive) showConnectionDialog(); });
+window.addEventListener("online", () => { if (document.querySelector("#connection-dialog")?.open) void retryConnection(); });
+window.addEventListener("beforeunload", event => {
+  if (window.NetraSupabase?.hasUnsavedChanges?.()) { event.preventDefault(); event.returnValue = ""; }
+});
+async function finishSignOut() {
+  const cloud = window.NetraSupabase;
+  if (cloud?.enabled && cloud.hasUnsavedChanges()) {
+    try { await cloud.syncNow(); } catch { /* The choice below covers a failed save. */ }
+    if (cloud.hasUnsavedChanges() && !window.confirm("Your last change couldn’t be saved online. If you sign out now it will be lost. Sign out anyway?")) return;
+  }
+  localAppSessionActive = false;
+  clearSessionInactivityTracking();
+  window.clearTimeout(autoLockNudgeTimer);
+  hideConnectionDialog();
+  showPublicPage("landing");
+  if (cloud?.enabled) await cloud.signOut().catch(error => console.warn("Supabase sign-out failed:", error.message));
+}
+window.addEventListener("netraos-session-ended", () => {
+  showSaveStatus("");
+  closeNotificationCenter();
+  content.innerHTML = dashboardMarkup; // Remove the last page's figures too.
+  updateNotificationBadge();
+  if (!localAppSessionActive) return;
+  localAppSessionActive = false;
+  clearSessionInactivityTracking();
+  hideConnectionDialog();
+  document.querySelector("#security-lock-screen")?.remove();
+  appShell.hidden = true;
+  showPublicPage("login");
+  showToast("You’ve been signed out. Please sign in again.");
+});
 window.addEventListener("netraos-cloud-refresh", () => {
   if (appShell.hidden || !crumb.textContent) return;
   if (content.querySelector(".settings-form, .account-form")) return;
@@ -10626,7 +10730,7 @@ if ((!activePinLockoutUntil || passwordRecoveryReturn) && window.NetraSupabase?.
     if (passwordRecoveryReturn) {
       if (data.session) {
         activePinLockoutUntil = 0;
-        try { localStorage.removeItem(pinLockoutStorageKey); } catch { /* A verified recovery session still works if storage is unavailable. */ }
+        try { appStorage.removeItem(pinLockoutStorageKey); } catch { /* A verified recovery session still works if storage is unavailable. */ }
         clearPinFailureCount();
         window.history.replaceState(null, "", `${window.location.pathname}#login`);
         showPasswordResetForm();
@@ -10703,6 +10807,7 @@ if ((!activePinLockoutUntil || passwordRecoveryReturn) && window.NetraSupabase?.
       return;
     }
     showPublicPage("login");
+    if (!navigator.onLine) { showConnectionDialog(); return; }
     showToast(friendlyAuthMessage(error, "We couldn’t connect to your account right now. Please check your connection; we’ll try again when you’re back online."));
   });
 }
@@ -10713,7 +10818,7 @@ const cookieConsentVersion = 2;
 window.NETRAOS_COOKIE_CONSENT_VERSION = cookieConsentVersion;
 function hasCurrentCookieConsent() {
   try {
-    const consent = JSON.parse(localStorage.getItem(cookieConsentStorageKey) || "null");
+    const consent = JSON.parse(appStorage.getItem(cookieConsentStorageKey) || "null");
     // Reopen the banner only after the consent notice or cookie behavior is deliberately versioned.
     return Boolean(consent && consent.necessary === true && typeof consent.analytics === "boolean" && consent.version === cookieConsentVersion);
   } catch { /* Treat unavailable or unreadable storage as no saved choice. */ }
@@ -10721,12 +10826,12 @@ function hasCurrentCookieConsent() {
 }
 function saveCookiePreferences(analytics) {
   const savedAt = new Date().toISOString();
-  localStorage.setItem(cookieConsentStorageKey, JSON.stringify({ necessary: true, analytics: Boolean(analytics), version: cookieConsentVersion, savedAt }));
+  appStorage.setItem(cookieConsentStorageKey, JSON.stringify({ necessary: true, analytics: Boolean(analytics), version: cookieConsentVersion, savedAt }));
   let settings = {};
-  try { settings = JSON.parse(localStorage.getItem(settingsStorageKey) || "{}"); } catch { /* Replace unreadable preferences with a minimal valid settings object. */ }
+  try { settings = JSON.parse(appStorage.getItem(settingsStorageKey) || "{}"); } catch { /* Replace unreadable preferences with a minimal valid settings object. */ }
   settings.performanceTelemetryConsent = Boolean(analytics);
   settings.cookieConsentVersion = cookieConsentVersion;
-  localStorage.setItem(settingsStorageKey, JSON.stringify(settings));
+  appStorage.setItem(settingsStorageKey, JSON.stringify(settings));
 }
 
 function openCookiePreferences() {
@@ -10734,7 +10839,7 @@ function openCookiePreferences() {
   document.querySelector("[data-cookie-dialog]")?.remove();
   let analytics = false;
   try {
-    const consent = JSON.parse(localStorage.getItem(cookieConsentStorageKey) || "null");
+    const consent = JSON.parse(appStorage.getItem(cookieConsentStorageKey) || "null");
     analytics = consent?.analytics === true;
   } catch { /* Keep optional telemetry off when saved consent is unavailable. */ }
   const dialog = document.createElement("dialog");
@@ -10933,12 +11038,12 @@ var autoLockNudgePendingAfterTour = false;
 var appTourAccountId = "local";
 
 function appTourSeen() {
-  try { return localStorage.getItem(appTourStorageKey + ":" + appTourAccountId) === "true"; } catch { return false; }
+  try { return appStorage.getItem(appTourStorageKey + ":" + appTourAccountId) === "true"; } catch { return false; }
 }
 
 function markAppTourSeen(profile) {
   appTourAccountId = String(profile?.email || profile?.username || profile?.name || "local").toLowerCase();
-  try { localStorage.setItem(appTourStorageKey + ":" + appTourAccountId, "true"); } catch { /* The completed setup still suppresses its duplicate tour for this session. */ }
+  try { appStorage.setItem(appTourStorageKey + ":" + appTourAccountId, "true"); } catch { /* The completed setup still suppresses its duplicate tour for this session. */ }
 }
 
 // enterApp() can run for a restored session before this block is reached at the bottom of the
@@ -11085,7 +11190,7 @@ function endAppTour(markSeen) {
   window.removeEventListener("resize", state.onMove);
   window.removeEventListener("scroll", state.onMove, true);
   state.shield.remove(); state.spot.remove(); state.tip.remove();
-  if (markSeen) { try { localStorage.setItem(appTourStorageKey + ":" + appTourAccountId, "true"); } catch { /* Tour may repeat if storage is unavailable. */ } }
+  if (markSeen) { try { appStorage.setItem(appTourStorageKey + ":" + appTourAccountId, "true"); } catch { /* Tour may repeat if storage is unavailable. */ } }
   if (crumb.textContent !== "Dashboard") showPage("Dashboard");
   state.opener?.focus?.({ preventScroll: true });
   completeTourSequence();

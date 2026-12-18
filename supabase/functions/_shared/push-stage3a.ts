@@ -1,4 +1,5 @@
-import { corsHeaders, isFirebaseFid, jsonResponse, readJsonBody, validateLifecycleBody, validateRegistrationBody } from "./push-http.mjs";
+import { corsHeaders, isFirebaseFid, isUuid, jsonResponse, readJsonBody, validateLifecycleBody, validateRegistrationBody } from "./push-http.mjs";
+import { requireFcmConfig, sendFcmTestToFid, sendFcmToFid } from "./push-fcm.mjs";
 
 const reply = (body: Record<string, unknown>, status: number, cors: Record<string, string>) => jsonResponse(body, status, cors);
 
@@ -173,11 +174,115 @@ export async function handlePushLifecycle(request: Request): Promise<Response> {
   } catch { return reply({ error: "REQUEST_FAILED" }, 502, cors); }
 }
 
+// Sends only a fixed, non-sensitive self-test to the authenticated caller's
+// active, consented browser. The browser never supplies a FID or message body.
+export async function handlePushTestSend(request: Request): Promise<Response> {
+  const cors = corsHeaders(request.headers.get("origin"));
+  if (!cors) return jsonResponse({ error: "ORIGIN_NOT_ALLOWED" }, 403, {});
+  if (request.method === "OPTIONS") return new Response(null, { status: 204, headers: cors });
+  if (request.method !== "POST") return reply({ error: "METHOD_NOT_ALLOWED" }, 405, cors);
+  const body = await readJsonBody(request, 1024);
+  if (!body.ok) return reply({ error: body.code }, body.status, cors);
+  if (Object.keys(body.value).some(key => key !== "client_instance_id") || !isUuid(body.value.client_instance_id)) {
+    return reply({ error: "INVALID_REQUEST" }, 400, cors);
+  }
+
+  const context = await requestContext(request, cors);
+  if (!context.ok) return context.error;
+  const { config, userId } = context;
+  const serviceAccountJson = Deno.env.get("FIREBASE_SERVICE_ACCOUNT_JSON");
+  const firebaseProjectId = Deno.env.get("FIREBASE_PROJECT_ID");
+  const origin = request.headers.get("origin");
+  if (!config.appId || !serviceAccountJson || !firebaseProjectId || !origin || !await runtimeConfig(config.url, config.anon, config.service, config.appId)) {
+    return reply({ error: "PUSH_NOT_CONFIGURED" }, 503, cors);
+  }
+
+  try {
+    const claimResponse = await rpc(config.url, config.service, "push_claim_test_send", {
+      p_user_id: userId,
+      p_client_instance_id: body.value.client_instance_id,
+    });
+    if (!claimResponse.ok) return reply({ error: "REQUEST_FAILED" }, 502, cors);
+    const claimBody = await claimResponse.json().catch(() => null);
+    const claim = Array.isArray(claimBody) ? claimBody[0] : claimBody;
+    if (!claim?.ok) {
+      const code = claim?.code === "RATE_LIMITED" ? "RATE_LIMITED" : claim?.code === "DEVICE_NOT_READY" ? "DEVICE_NOT_READY" : "REQUEST_FAILED";
+      return reply({ error: code }, code === "RATE_LIMITED" ? 429 : code === "DEVICE_NOT_READY" ? 409 : 502, cors);
+    }
+
+    try {
+      await sendFcmTestToFid({ serviceAccountJson, expectedProjectId: firebaseProjectId, fid: claim.fid });
+    } catch (error) {
+      if (!(error instanceof Error) || error.message !== "FCM_UNREGISTERED") throw error;
+      // Firebase has dropped this browser; let it register again.
+      await rpc(config.url, config.service, "push_mark_unregistered", { p_user_id: userId, p_client_instance_id: body.value.client_instance_id, p_fid: claim.fid });
+      return reply({ error: "DEVICE_NOT_READY" }, 409, cors);
+    }
+    return reply({ ok: true }, 200, cors);
+  } catch (error) {
+    const code = error instanceof Error ? error.message : "";
+    return reply({ error: code === "FCM_NOT_CONFIGURED" ? "PUSH_NOT_CONFIGURED" : "DELIVERY_FAILED" }, code === "FCM_NOT_CONFIGURED" ? 503 : 502, cors);
+  }
+}
+
 function constantTimeEqual(left: string, right: string) {
   let difference = left.length ^ right.length;
   const length = Math.max(left.length, right.length);
   for (let i = 0; i < length; i += 1) difference |= (left.charCodeAt(i) || 0) ^ (right.charCodeAt(i) || 0);
   return difference === 0;
+}
+
+type Delivery = {
+  delivery_id: number; claim_token: string; fid: string; title: string; body: string; page: string; tag: string; ttl_seconds: number;
+};
+
+// Called by the database schedule, never by a browser. Queues today's reminders,
+// then sends whatever is due. Device IDs and message text are never logged.
+export async function handlePushDispatch(request: Request): Promise<Response> {
+  if (request.headers.has("origin")) return jsonResponse({ error: "ORIGIN_NOT_ALLOWED" }, 403, {});
+  if (request.method !== "POST") return jsonResponse({ error: "METHOD_NOT_ALLOWED" }, 405, {});
+  const expectedSecret = Deno.env.get("PUSH_DISPATCH_JOB_SECRET");
+  const supplied = request.headers.get("authorization")?.replace(/^Bearer\s+/i, "") || "";
+  if (!expectedSecret || expectedSecret.length < 32 || !constantTimeEqual(supplied, expectedSecret)) return jsonResponse({ error: "AUTH_REQUIRED" }, 401, {});
+  const config = serviceConfig();
+  if (!config?.appId || !await runtimeConfig(config.url, config.anon, config.service, config.appId)) return jsonResponse({ error: "PUSH_NOT_CONFIGURED" }, 503, {});
+  let account: ReturnType<typeof requireFcmConfig>;
+  try { account = requireFcmConfig(Deno.env.get("FIREBASE_SERVICE_ACCOUNT_JSON"), Deno.env.get("FIREBASE_PROJECT_ID")); }
+  catch { return jsonResponse({ error: "PUSH_NOT_CONFIGURED" }, 503, {}); }
+
+  const counts: Record<string, number> = { queued: 0, sent: 0, retry: 0, failed: 0, unregistered: 0, unconfirmed: 0 };
+  try {
+    const prepared = await rpc(config.url, config.service, "push_prepare_notifications", {});
+    // A problem with today's reminders must not hold back alerts already queued.
+    if (prepared.ok) counts.queued = Number(await prepared.json()) || 0;
+    else console.error("push_prepare_notifications failed:", prepared.status);
+
+    const stopAt = Date.now() + 40_000;
+    while (Date.now() < stopAt) {
+      const claimed = await rpc(config.url, config.service, "push_claim_deliveries", { p_limit: 50 });
+      if (!claimed.ok) return jsonResponse({ error: "REQUEST_FAILED", ...counts }, 502, {});
+      const batch = await claimed.json() as Delivery[];
+      if (!batch.length) break;
+      let reachedFirebase = false;
+      const queue = [...batch];
+      await Promise.all(Array.from({ length: 10 }, async () => {
+        for (let item = queue.shift(); item; item = queue.shift()) {
+          const result = await sendFcmToFid({ account, fid: item.fid, title: item.title, body: item.body, page: item.page, tag: item.tag, ttlSeconds: item.ttl_seconds });
+          if (!["FCM_AUTH_FAILED", "NETWORK_ERROR"].includes(result.code)) reachedFirebase = true;
+          counts[result.outcome] += 1;
+          const saved = await rpc(config.url, config.service, "push_complete_delivery", {
+            p_delivery_id: item.delivery_id, p_claim_token: item.claim_token, p_outcome: result.outcome,
+            p_error_code: result.code || null, p_fid: result.outcome === "unregistered" ? item.fid : null,
+          }).catch(() => null);
+          await saved?.body?.cancel();
+          if (!saved?.ok) counts.unconfirmed += 1;
+        }
+      }));
+      // Firebase is down or refusing our key: wait for the next run.
+      if (!reachedFirebase || batch.length < 50) break;
+    }
+    return jsonResponse({ ok: true, ...counts }, 200, {});
+  } catch { return jsonResponse({ error: "REQUEST_FAILED", ...counts }, 502, {}); }
 }
 
 // Internal operator-only bounded rotation worker. Raw FIDs stay inside this
