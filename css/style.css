@@ -17214,3 +17214,131 @@ html body #public-shell .auth-page .auth-signup-background {
 #save-status { position: fixed; z-index: 1100; left: 50%; bottom: calc(16px + env(safe-area-inset-bottom)); transform: translateX(-50%); padding: 6px 14px; border-radius: 999px; background: #24352a; color: #fff; font-size: 12px; pointer-events: none; }
 #save-status[hidden] { display: none; }
 @media (max-width: 880px) { #save-status { bottom: calc(88px + env(safe-area-inset-bottom)); } }
+
+/* Confirmation pop-up used before anything that loses work */
+.confirm-dialog { width: min(400px, calc(100% - 32px)); }
+.confirm-dialog h2 { margin: 0; overflow-wrap: anywhere; font-size: 20px; line-height: 1.25; text-wrap: balance; }
+.confirm-dialog p { margin: 10px 0 0; font-size: 15px; line-height: 1.5; }
+.confirm-dialog .inventory-dialog-actions { flex-wrap: wrap; }
+html body .confirm-dialog .inventory-dialog-actions button { min-height: 44px; font-size: 15px; }
+html body .confirm-dialog.confirm-dialog .inventory-submit.danger { border-color: #b3261e !important; background: #b3261e !important; color: #fff !important; }
+
+@media (max-width: 600px) {
+  /* Unsaved settings keep Save just above the menu. */
+  html body .app-shell.app-shell .settings-page .settings-form.has-changes .settings-actions { position: sticky; z-index: 5; bottom: calc(96px + env(safe-area-inset-bottom)); }
+  /* The cookie note stays short, and clear of the log-in button and the menu. */
+  html body .cookie-banner { gap: 8px; padding: 10px 14px; }
+  html body .cookie-banner .cookie-banner-copy p { display: inline; line-height: 1.45; }
+  html body .cookie-banner .cookie-actions { flex-wrap: nowrap; }
+  html body .cookie-banner .cookie-button { min-height: 44px; padding: 6px 8px; white-space: nowrap; }
+  @media (max-width: 370px) { html body .cookie-banner .cookie-button { white-space: normal; } }
+  html body:not(.auth-view):not(.public-view) .cookie-banner { bottom: calc(96px + env(safe-area-inset-bottom)); }
+  body:has([data-cookie-banner]) #public-shell { padding-bottom: 190px; }
+}
+
+/* ===== Phone fixes 7-21 (Dec 2026) ===== */
+/* 7: balance on the folded inventory row */
+.app-shell .inventory-page .inventory-account-row .inventory-row-amount { justify-self: end; color: var(--fx-ink, #141b46); font: 800 14.5px/1.2 var(--display, Inter, sans-serif); letter-spacing: -.015em; white-space: nowrap; font-variant-numeric: tabular-nums; }
+html body .app-shell .inventory-page .inventory-account-row .inventory-row-summary { grid-template-columns: minmax(0, 1fr) auto auto auto; }
+.app-shell.theme-dark .inventory-page .inventory-account-row .inventory-row-amount { color: #f2f4f8; }
+@media (max-width: 600px) {
+  html body .app-shell .inventory-page .inventory-account-row .inventory-row-summary { grid-template-columns: minmax(0, 1fr) auto 36px; grid-template-areas: "item amount toggle" "item badges toggle"; row-gap: 2px; }
+  html body .app-shell .inventory-page .inventory-account-row .inventory-account-source { grid-area: item; }
+  html body .app-shell .inventory-page .inventory-account-row .inventory-row-amount { grid-area: amount; align-self: end; }
+  html body .app-shell .inventory-page .inventory-account-row .inventory-item-badges { grid-area: badges; justify-items: end; align-self: start; font-size: 13px; }
+  html body .app-shell .inventory-page .inventory-account-row .inventory-row-toggle { grid-area: toggle; }
+}
+
+/* 21: checkboxes keep their square shape inside forms */
+html body dialog .budget-repeat-control input[type="checkbox"] { flex: none !important; width: 22px !important; height: 22px !important; min-width: 22px !important; min-height: 22px !important; padding: 0 !important; margin: 0 !important; }
+html body dialog .budget-repeat-control strong { font-size: 14px; }
+html body dialog .budget-repeat-control small { font-size: 12.5px; line-height: 1.35; }
+.nw-tag[hidden] { display: none !important; }
+
+/* 15: readable hint text in forms */
+html body:not(.theme-dark) dialog.inventory-dialog .inventory-form-field small,
+html body:not(.theme-dark) dialog.inventory-dialog .budget-repeat-control small,
+html body:not(.theme-dark) .settings-page .inventory-form-field small { color: #55615a !important; }
+html body.theme-dark dialog.inventory-dialog .inventory-form-field small,
+html body.theme-dark dialog.inventory-dialog .budget-repeat-control small { color: #aab5ae !important; }
+
+/* 16: chart words at phone size */
+.stats-trend-chart.is-phone .stats-chart-axis, .stats-trend-chart.is-phone .stats-chart-month { font-size: 13px !important; }
+.stats-trend-chart.is-phone .stats-chart-empty { font-size: 13px; }
+
+/* 9: on desktop in dark mode the help button text stays readable */
+.app-shell.theme-dark ~ .help-chat .help-chat-launcher, body.theme-dark .help-chat-launcher { color: #10251f; }
+
+@media (max-width: 880px) {
+  /* 10: messages sit above the bottom menu, never on it */
+  html body .dashboard-toast { left: 16px; right: 16px; bottom: calc(92px + env(safe-area-inset-bottom)); max-width: none; font-size: 14px; line-height: 1.4; border-radius: 12px; }
+  #save-status { top: calc(10px + env(safe-area-inset-top)); bottom: auto !important; }
+}
+
+@media (max-width: 600px) {
+  /* 9: Help moves into the More menu, so nothing floats over the page */
+  .help-chat-launcher { display: none !important; }
+  .help-chat-panel { bottom: calc(92px + env(safe-area-inset-bottom)) !important; }
+
+  /* 11: account menu with words */
+  .app-shell .phone-account-menu { width: max-content; min-width: 200px; padding: 6px; border-radius: 16px; }
+  .app-shell .phone-account-menu-item { display: flex; align-items: center; gap: 12px; width: 100%; height: 48px; padding: 0 14px; border-radius: 11px; font: 600 15px/1 var(--sans, Inter, sans-serif); text-align: left; }
+  .app-shell .phone-account-menu-item svg { flex: none; width: 20px; height: 20px; }
+  .app-shell .phone-account-menu-item span { flex: 1; }
+  .app-shell .phone-account-menu-item b { color: var(--fx-muted, #6b7088); font-weight: 600; }
+  .app-shell .phone-account-menu-item.is-sign-out { margin-top: 4px; border-top: 1px solid var(--line); border-radius: 0 0 11px 11px; color: #b3261e; }
+  .app-shell .phone-account-menu-item.is-sign-out svg { stroke: currentColor; }
+  .app-shell.theme-dark .phone-account-menu-item.is-sign-out { color: #ff8a80; }
+
+  /* 13: the + menu shows what each button does */
+  .power-fab-row:not([hidden]) { display: grid !important; grid-template-columns: 1fr 1fr; gap: 8px; padding: 6px 4px 4px; }
+  .power-fab-row button { display: flex !important; align-items: center; justify-content: flex-start; gap: 10px; width: auto !important; height: 48px !important; padding: 0 14px !important; border-radius: 14px !important; font: 650 14px/1.1 var(--sans, Inter, sans-serif); text-align: left; }
+  .power-fab-row button svg { flex: none; width: 22px !important; height: 22px !important; }
+
+  /* 19: whole names, and a delete button big enough to hit */
+  html body .app-shell.app-shell #page-content .power-page .power-row { grid-template-columns: 30px minmax(0, 1fr) auto 40px 36px !important; }
+  html body .app-shell.app-shell #page-content .power-page .power-row-name strong { white-space: normal !important; overflow: visible !important; text-overflow: clip !important; }
+  html body .app-shell.app-shell #page-content .power-page .power-row-name small { white-space: normal !important; font-size: 12.5px; }
+  html body .app-shell.app-shell #page-content .power-page .power-row .inventory-delete { width: 36px !important; height: 44px !important; font-size: 20px !important; }
+  html body .app-shell.app-shell #page-content .power-page .power-list-panel .panel-heading h2 { font-size: 12px; }
+
+  /* 21: tab labels fit on the narrowest phones */
+  .mobile-tab span { overflow: hidden; max-width: 100%; text-overflow: ellipsis; white-space: nowrap; }
+}
+@media (max-width: 360px) {
+  .mobile-tab span { font-size: 10.5px !important; letter-spacing: -.01em; }
+}
+/* 14: Home income says when it includes pay still to come */
+html body .app-shell .dashboard-overview-grid .kpi-name:has(.kpi-name-note) { white-space: normal; line-height: 1.1; }
+html body .app-shell .kpi-name-note { display: block; margin-top: 1px; color: var(--fx-muted, #5b6472); font-size: .86em; font-weight: 600; white-space: nowrap; }
+html body .app-shell.theme-dark .kpi-name-note { color: #aab5ae; }
+/* 18: Settings content keeps the same inset as the rest of the card */
+html body .app-shell.app-shell .settings-page .settings-push-registration > .settings-push-preferences,
+html body .app-shell.app-shell .settings-page .settings-push-registration > .settings-push-devices { margin-inline: 18px; }
+html body .app-shell.app-shell .settings-page .settings-profile-mobile-details > div { padding-inline: 14px; }
+
+/* 15: contrast */
+html body:not(.theme-dark) .app-shell #page-content .account-form .inventory-submit { color: #ffffff !important; }
+html body.theme-dark .app-shell .achievement-filter.is-active { color: #06281a !important; }
+html body.theme-dark .app-shell .achievement-filter.is-active span { background: rgba(6, 40, 26, .14) !important; color: #06281a !important; }
+html body.theme-dark .app-shell #page-content .account-form .inventory-form-field > span,
+html body.theme-dark .app-shell #page-content .account-form .inventory-form-field small { color: #b4c0b8 !important; }
+html body.theme-dark dialog .inventory-dialog-close { background: #1f2823 !important; border-color: #39483e !important; color: #e8efe9 !important; }
+
+/* 17: no tiny words on phones */
+@media (max-width: 600px) {
+  html body dialog .inventory-dialog-actions :is(.inventory-cancel, .inventory-submit) { min-height: 46px; font-size: 15px !important; }
+  html body .app-shell .achievement-filter { font-size: 13px !important; }
+  html body .app-shell .achievement-filter span { font-size: 12px !important; }
+  html body .app-shell .achievement-mobile-unlocked span { font-size: 12px !important; }
+  html body .app-shell .dashboard-overview-grid .kpi-name { font-size: 11px; }
+  html body .app-shell .settings-page .settings-profile-mobile-details span { font-size: 13px; }
+}
+html body:not(.theme-dark) .app-shell #page-content .account-form :is(.inventory-form-field small, .inventory-form-field label > span) { color: #55615a !important; }
+html body.theme-dark .app-shell #page-content .account-form :is(.inventory-form-field label > span, .inventory-form-field label small) { color: #b4c0b8 !important; }
+html body.theme-dark .app-shell #page-content .account-form .profile-photo-remove { color: #ff9d94 !important; }
+@media (max-width: 600px) {
+  html body dialog.inventory-dialog .inventory-form-field small,
+  html body dialog.inventory-dialog .budget-repeat-control small { font-size: 12.5px !important; line-height: 1.35; }
+  html body .app-shell.app-shell #page-content .quest-card-sub { white-space: normal !important; overflow: visible !important; }
+}

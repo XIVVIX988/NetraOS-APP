@@ -86,6 +86,91 @@ const plusIcon = '<svg class="plus-icon" viewBox="0 0 24 24" aria-hidden="true" 
 const questNavigationIcon = '<svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="5"/><circle cx="12" cy="12" r="1"/></svg>';
 const phoneQuery = window.matchMedia("(max-width: 760px)");
 
+// Ask before anything that loses work. Resolves to "confirm", "alt", or "" when the person backs out.
+function confirmAction({ title, text = "", confirm, alt = "", cancel = "Cancel", danger = false }) {
+  return new Promise(resolve => {
+    const dialog = document.createElement("dialog");
+    dialog.className = "inventory-dialog confirm-dialog";
+    dialog.setAttribute("aria-labelledby", "confirm-dialog-title");
+    dialog.setAttribute("aria-describedby", "confirm-dialog-text");
+    dialog.innerHTML = `<div class="inventory-form">
+      <h2 id="confirm-dialog-title">${escapeHTML(title)}</h2>
+      <p id="confirm-dialog-text">${escapeHTML(text)}</p>
+      <footer class="inventory-dialog-actions">
+        <button class="inventory-cancel" type="button" data-confirm-choice="">${escapeHTML(cancel)}</button>
+        ${alt ? `<button class="inventory-cancel" type="button" data-confirm-choice="alt">${escapeHTML(alt)}</button>` : ""}
+        <button class="inventory-submit${danger ? " danger" : ""}" type="button" data-confirm-choice="confirm">${escapeHTML(confirm)}</button>
+      </footer></div>`;
+    let choice = "";
+    dialog.addEventListener("click", event => {
+      const button = event.target.closest("[data-confirm-choice]");
+      if (button) choice = button.dataset.confirmChoice;
+      if (button || event.target === dialog) dialog.close();
+    });
+    dialog.addEventListener("close", () => { dialog.remove(); resolve(choice); }, { once: true });
+    document.body.append(dialog);
+    dialog.showModal();
+    dialog.querySelector("[data-confirm-choice]").focus();
+  });
+}
+
+// What each form held when it opened, so we can tell whether anything was typed.
+const formBaselines = new WeakMap();
+function formValues(form) {
+  const values = [...new FormData(form)].filter(([name]) => !["themeMode", "accentProfile", "privacyShield"].includes(name))
+    .map(([name, value]) => [name, value instanceof File ? value.name : value]);
+  const shield = form.elements.privacyShield;
+  if (shield) values.push(["privacyShield", shield.checked !== appShell.classList.contains("privacy-mode")]);
+  return JSON.stringify(values);
+}
+function isFormChanged(form) { return Boolean(form && formBaselines.has(form) && formBaselines.get(form) !== formValues(form)); }
+
+// Entry forms: closing by accident (outside tap, ×, Escape, Back) asks first once something is typed.
+function guardFormDialog(dialog) {
+  const form = dialog.querySelector("form");
+  window.setTimeout(() => formBaselines.set(form, formValues(form)), 0);
+  dialog.addEventListener("cancel", event => {
+    if (!isFormChanged(form)) return;
+    event.preventDefault();
+    requestDialogClose(dialog);
+  });
+}
+async function requestDialogClose(dialog) {
+  if (isFormChanged(dialog.querySelector("form"))) {
+    const choice = await confirmAction({ title: "Discard what you typed?", text: "This hasn’t been saved yet.", confirm: "Discard", cancel: "Keep editing", danger: true });
+    if (choice !== "confirm") return;
+  }
+  if (dialog.open) dialog.close();
+}
+
+// Settings: leaving with unsaved changes offers to save them.
+let settingsAfterSave = null, settingsHoldOpen = false;
+function unsavedSettingsForm() {
+  if (crumb.textContent !== "Settings") return null;
+  return [content.querySelector("[data-account-form='settings']"), content.querySelector(".is-editing .settings-profile-form")].find(isFormChanged) || null;
+}
+function holdForUnsavedSettings(next) {
+  if (settingsHoldOpen) return true;
+  const form = unsavedSettingsForm();
+  if (!form) return false;
+  settingsHoldOpen = true;
+  confirmAction({ title: "Save your changes?", text: "You changed a setting but haven’t saved it yet.", confirm: "Save", alt: "Discard", cancel: "Keep editing" }).then(choice => {
+    settingsHoldOpen = false;
+    if (choice === "alt") { formBaselines.delete(form); next(); }
+    else if (choice === "confirm" && form.reportValidity()) { settingsAfterSave = next; form.requestSubmit(); }
+  });
+  return true;
+}
+
+// The address keeps one entry per screen, so the phone's Back button can step through them.
+let routeHash = "", settingsDetailEntry = false, settingsReturnToMenu = null;
+function setRoute(hash) {
+  routeHash = hash;
+  // The tour walks through many pages; it must not fill the history.
+  if (appTourState) window.history.replaceState(null, "", `#${hash}`);
+  else window.location.hash = hash;
+}
+
 // Phone only: which cards on each page may collapse. Anything not listed stays open with no toggle.
 // "all" means every card on that page. Desktop keeps its existing behaviour.
 const phoneCollapseRules = {
@@ -1538,7 +1623,7 @@ function lockWorkspace({ onLaunch = false, onBackground = false } = {}) {
       clearPinFailureCount();
       appShell.hidden = false;
       publicShell.hidden = true;
-      setPrivacyMode(true);
+      setPrivacyMode(getSavedPrivacyMode());
       recordSecurityAudit("Workspace unlocked");
       scheduleAutoLock();
       if (autoLockNudgePendingAfterTour) {
@@ -1874,7 +1959,7 @@ function showPhoneSplash() {
   publicShell.hidden = false;
   document.body.classList.remove("public-view");
   document.body.classList.add("auth-view", "phone-entry-view");
-  window.location.hash = "launch";
+  setRoute("launch");
   publicShell.innerHTML = '<main class="phone-splash" data-phone-splash aria-label="Loading NetraOS"><div class="phone-splash-glow" aria-hidden="true"></div><div class="phone-splash-brand"><span class="phone-splash-mark">' + renderBrandMark() + '</span><span class="phone-splash-name">NETRA<span>OS</span></span><span class="phone-splash-tag">Your financial operating system</span></div><div class="phone-splash-bar" aria-hidden="true"><i></i></div></main>';
   const splash = publicShell.querySelector("[data-phone-splash]");
   window.setTimeout(() => splash?.classList.add("is-loading"), 3000);
@@ -1896,7 +1981,7 @@ function showPhoneWelcome() {
   publicShell.hidden = false;
   document.body.classList.remove("public-view");
   document.body.classList.add("auth-view", "phone-entry-view");
-  window.location.hash = "welcome";
+  setRoute("welcome");
   publicShell.innerHTML = '<main class="phone-entry phone-entry-welcome"><img class="phone-welcome-art" src="assets/intro.jpg" alt="A bald eagle soaring above snowy mountains under a bright blue sky" fetchpriority="high"><div class="phone-welcome-shade" aria-hidden="true"></div><section class="phone-welcome-copy"><span class="phone-entry-kicker">YOUR FINANCIAL OPERATING SYSTEM</span><h1>See your money<br><em>with more clarity.</em></h1><p>Bring your balances, monthly plan, and goals together in one private workspace.</p></section><section class="phone-entry-actions-panel" aria-label="Get started with NetraOS"><div class="phone-entry-actions"><button class="public-primary" type="button" data-public-action="signup">Create an account</button><button class="phone-entry-secondary" type="button" data-public-action="login">Sign in</button><button class="phone-entry-tour" type="button" data-phone-replay-intro>Take a quick tour</button></div></section></main>';
   publicShell.querySelector("[data-phone-replay-intro]")?.addEventListener("click", showPhoneIntro);
 }
@@ -1912,7 +1997,7 @@ function showPhoneIntro() {
   publicShell.hidden = false;
   document.body.classList.remove("public-view");
   document.body.classList.add("auth-view", "phone-entry-view");
-  window.location.hash = "intro";
+  setRoute("intro");
   const cards = slides.map((slide, index) => {
     const cardLabel = 'Card ' + (index + 1) + ' of ' + slides.length;
     const content = slide.image
@@ -2070,7 +2155,7 @@ function showPublicPage(page = "landing", { preserveAuthCallback = false } = {})
   document.body.classList.remove("phone-entry-view");
   document.body.classList.toggle("public-view", page === "landing");
   document.body.classList.toggle("auth-view", page !== "landing");
-  if (!preserveAuthCallback) window.location.hash = page === "landing" ? "home" : page;
+  if (!preserveAuthCallback) setRoute(page === "landing" ? "home" : page);
   if (["terms", "privacy", "cookies"].includes(page)) document.querySelector("[data-cookie-banner]")?.remove();
   if (page === "landing") {
     publicShell.innerHTML = `
@@ -2446,7 +2531,7 @@ function renderSettingsPage() {
           </div>
           <details class="settings-audit"><summary>Recent activity</summary><div class="settings-audit-body">${recentAudit.length ? `<ul>${recentAudit.map(item => `<li><span>${escapeHTML(item.action)}</span><time>${escapeHTML(new Date(item.timestamp).toLocaleString())}</time></li>`).join("")}</ul>` : `<p>Nothing yet. All quiet.</p>`}<div class="settings-audit-export"><select id="security-audit-period" data-security-audit-period aria-label="Download range"><option value="24h">Last 24 hours</option><option value="7d">Last 7 days</option><option value="1m">Last month</option><option value="6m">Last 6 months</option><option value="12m">Last 12 months</option></select><button type="button" class="secondary-button settings-small-button" data-security-audit-download>Download</button></div></div></details>
         </section>
-        <section class="panel settings-panel" data-settings-section="reminders"><div class="panel-heading"><div><h2>Nudges</h2></div></div>
+        <section class="panel settings-panel" data-settings-section="reminders"><div class="panel-heading"><div><h2>Reminders</h2></div></div>
           <label class="settings-field"><span><strong>Quest cheers</strong><small>A shout-out when you hit a milestone.</small></span><input name="goalNotifications" type="checkbox" ${settings.goalNotifications ? "checked" : ""}></label>
           <label class="settings-field"><span><strong>Budget ideas</strong><small>Fresh split suggestions when your income changes.</small></span><input name="monthlyReminders" type="checkbox" ${settings.monthlyReminders ? "checked" : ""}></label>
           <label class="settings-field"><span><strong>Debt-free dance</strong><small>A heads-up when a liability is paid off.</small></span><input name="debtNotifications" type="checkbox" ${settings.debtNotifications ? "checked" : ""}></label>
@@ -2687,17 +2772,31 @@ function setupSettingsTabs(root = content) {
     if (settingsForm) settingsForm.dataset.mobileSection = settingsMobileSection;
     activate(row.dataset.settingsGo);
     setMobileView("detail", row.dataset.menuTitle || "Settings");
+    if (!settingsDetailEntry) {
+      settingsDetailEntry = true;
+      window.history.pushState({ netraosDetail: true }, "", "#settings");
+    }
   }));
-  backButton?.addEventListener("click", () => {
-    if (settingsMobileView !== "detail") { showPage("Dashboard"); return; }
+  // Returns false when unsaved profile edits keep the section open.
+  settingsReturnToMenu = () => {
     if (profileTab?.classList.contains("is-editing")) {
-      if (profilePreviewUrl) URL.revokeObjectURL(profilePreviewUrl);
-      profilePreviewUrl = "";
-      settingsMobileView = "menu";
-      showPage("Settings");
-      return;
+      const leave = () => {
+        if (profilePreviewUrl) URL.revokeObjectURL(profilePreviewUrl);
+        profilePreviewUrl = "";
+        settingsMobileView = "menu";
+        showPage("Settings");
+      };
+      if (holdForUnsavedSettings(leave)) return false;
+      leave();
+      return true;
     }
     setMobileView("menu");
+    return true;
+  };
+  backButton?.addEventListener("click", () => {
+    if (settingsMobileView !== "detail") { showPage("Dashboard"); return; }
+    if (settingsDetailEntry) window.history.back();
+    else settingsReturnToMenu();
   });
   editProfileButton?.addEventListener("click", () => {
     if (!profileTab) return;
@@ -2757,11 +2856,21 @@ function setupSettingsTabs(root = content) {
   settingsTabsMediaHandler = () => activate(activeSettingsTab);
   settingsTabsMediaQuery.addEventListener("change", settingsTabsMediaHandler);
   activate(activeSettingsTab);
+  root.querySelectorAll("[data-account-form]").forEach(form => {
+    formBaselines.set(form, formValues(form));
+    if (form !== settingsForm) return;
+    // While something is unsaved, Save stays in reach instead of at the bottom of the page.
+    const mark = () => form.classList.toggle("has-changes", isFormChanged(form));
+    form.addEventListener("input", mark);
+    form.addEventListener("change", mark);
+    form.addEventListener("click", () => window.setTimeout(mark, 0));
+  });
 }
 
 // Start the local session, apply the profile and preferences, and open the dashboard.
 function enterApp(profile, { restoredSession = false, page = "Dashboard", skipTour = false } = {}) {
   localAppSessionActive = true;
+  content.querySelectorAll("[data-account-form]").forEach(form => formBaselines.delete(form));
   const lastActivityAt = getSessionLastActivityAt();
   if (restoredSession && lastActivityAt && Date.now() - lastActivityAt >= sessionInactivityLimitMs) {
     endSessionForInactivity();
@@ -2771,7 +2880,7 @@ function enterApp(profile, { restoredSession = false, page = "Dashboard", skipTo
   setProfileName(profile.username || profile.name);
   applyProfileAvatar();
   applyStoredSettings();
-  setPrivacyMode(true);
+  setPrivacyMode(getSavedPrivacyMode());
   document.body.classList.remove("auth-view", "public-view", "phone-entry-view");
   publicShell.hidden = true;
   appShell.hidden = false;
@@ -2795,6 +2904,12 @@ function enterApp(profile, { restoredSession = false, page = "Dashboard", skipTo
   }
 }
 
+// One thing at a time: the tour, then the cookie choice, then at most one suggestion per visit.
+var startupNudgeShown = false;
+function startupIsBusy() {
+  return Boolean(appTourPending || appTourState || document.querySelector("dialog[open], [data-cookie-banner]"));
+}
+
 function scheduleShortcutPrompt() {
   window.clearTimeout(shortcutPromptTimer);
   if (window.matchMedia("(display-mode: standalone)").matches || navigator.standalone) return;
@@ -2804,10 +2919,12 @@ function scheduleShortcutPrompt() {
 
 function showShortcutPrompt() {
   if (appShell.hidden || window.matchMedia("(display-mode: standalone)").matches || navigator.standalone) return;
-  if (document.querySelector("dialog[open]")) {
+  if (startupNudgeShown) return;
+  if (startupIsBusy()) {
     shortcutPromptTimer = window.setTimeout(showShortcutPrompt, 5000);
     return;
   }
+  startupNudgeShown = true;
   try { sessionStorage.setItem(shortcutPromptSessionKey, "1"); } catch { /* Optional. */ }
 
   const canInstall = Boolean(deferredInstallPrompt);
@@ -3801,6 +3918,8 @@ function updateCurrencySwitcher() {
   const currency = getCurrencyState().active;
   const details = displayCurrencies[currency];
   button.querySelector(".currency-select-label").textContent = currency === "KES" ? "KSh" : currency;
+  const phoneLabel = document.querySelector("[data-phone-currency-label]");
+  if (phoneLabel) phoneLabel.textContent = currency === "KES" ? "KSh" : currency;
   button.setAttribute("aria-label", `Display currency: ${details.name}`);
 }
 
@@ -3840,6 +3959,20 @@ function formatCompactKpiCurrency(amount, compactThreshold = 1000) {
   return `${converted < 0 ? "−" : ""}${currency.symbol} ${formatted}${tiers[tierIndex].suffix}`;
 }
 
+// "2026-12-14" becomes "14 Dec" (or "14 Dec 2025" in another year); "2026-12" becomes "Dec 2026".
+function formatShortDate(value) {
+  const text = String(value || "");
+  const day = /^(\d{4})-(\d{2})-(\d{2})/.exec(text);
+  const month = /^(\d{4})-(\d{2})$/.exec(text);
+  if (!day && !month) return text;
+  const parts = (day || month).slice(1).map(Number);
+  const date = new Date(parts[0], parts[1] - 1, parts[2] || 1, 12);
+  if (month) return new Intl.DateTimeFormat("en-GB", { month: "short", year: "numeric" }).format(date);
+  const options = { day: "numeric", month: "short" };
+  if (date.getFullYear() !== new Date().getFullYear()) options.year = "numeric";
+  return new Intl.DateTimeFormat("en-GB", options).format(date);
+}
+
 // Find currency amounts in rendered text so the privacy toggle can mask them.
 function markPrivacySensitiveText(node) {
   if (!node || node.nodeType !== Node.TEXT_NODE || !currencyAmountPattern.test(node.nodeValue || "")) return;
@@ -3858,6 +3991,10 @@ function markPrivacySensitiveSubtree(root) {
   const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
   let textNode;
   while ((textNode = walker.nextNode())) markPrivacySensitiveText(textNode);
+}
+
+function getSavedPrivacyMode() {
+  try { return appStorage.getItem(privacyModeStorageKey) === "true"; } catch { return false; }
 }
 
 function setPrivacyMode(enabled) {
@@ -3964,7 +4101,7 @@ function openCurrencyRatesDialog(requestedCurrency = "") {
     </form>`;
   document.body.append(dialog);
   const form = dialog.querySelector("form");
-  dialog.querySelector(".inventory-dialog-close").addEventListener("click", () => dialog.close());
+  dialog.querySelector(".inventory-dialog-close").addEventListener("click", () => requestDialogClose(dialog));
   dialog.querySelector(".inventory-cancel").addEventListener("click", () => dialog.close());
   dialog.addEventListener("click", event => { if (event.target === dialog) dialog.close(); });
   form.addEventListener("submit", event => {
@@ -4123,9 +4260,9 @@ function renderAccountRows(entries) {
           <div class="inventory-row-summary">
             <div class="inventory-summary-cell inventory-account-source" data-label="Account / Source">
               <span class="inventory-account-type-disc">${categoryIcon}</span>
-              <span class="inventory-account-source-text"><strong class="inventory-summary-item">${escapeHTML(entry.name)}</strong><small class="inventory-account-source-field">Account / Source</small><small class="inventory-account-category">${escapeHTML(categorySource)}</small></span>
+              <span class="inventory-account-source-text"><strong class="inventory-summary-item">${escapeHTML(entry.name)}</strong><small class="inventory-account-category">${escapeHTML(categorySource)}</small></span>
             </div>
-            <span class="inventory-item-badges"><span class="inventory-kind-chip ${entry.type === "asset" ? "is-asset" : "is-liability"}">${entry.type === "asset" ? "Asset" : "Liability"}</span><span class="inventory-state-chip"><i aria-hidden="true"></i>Active</span></span>
+            <strong class="inventory-row-amount">${formatKsh(entry.amount)}</strong><span class="inventory-item-badges"><span class="inventory-kind-chip ${entry.type === "asset" ? "is-asset" : "is-liability"}">${entry.type === "asset" ? "Asset" : "Liability"}</span><span class="inventory-state-chip"><i aria-hidden="true"></i>Active</span></span>
             <button class="inventory-row-toggle" type="button" data-inventory-toggle aria-expanded="false" aria-label="Show details for ${escapeHTML(entry.name)}">
               <svg class="inventory-row-chevron" viewBox="0 0 16 16" aria-hidden="true"><path d="m5 6 3 3 3-3"/></svg>
             </button>
@@ -4326,7 +4463,10 @@ function updateNetWorthCardMeta(card, currentValue, snapshots) {
   if (textNode) textNode.textContent = text;
   const state = direction === "up" ? "growing" : direction === "down" ? "declining" : "active";
   card.dataset.nwState = state;
-  if (statusNode) statusNode.textContent = { growing: "Growing", declining: "Declining", active: "Active" }[state];
+  if (statusNode) {
+    statusNode.textContent = { growing: "Growing", declining: "Declining", active: "Steady" }[state];
+    statusNode.hidden = direction === "none";
+  }
 }
 
 function setMetricTrend(card, currentValue, previousValue) {
@@ -4388,6 +4528,10 @@ function updateDashboardPowerUpSummary() {
   const spendingCard = document.querySelector(".spending-card");
 
   if (incomeCard) {
+    const planned = incomeForecastForMonth(data.incomes, currentMonth) > 0;
+    const incomeLabel = incomeCard.querySelector("[data-metric-label]");
+    if (incomeLabel) incomeLabel.innerHTML = planned ? `Income<small class="kpi-name-note">+ planned</small>` : "Income";
+    incomeCard.title = planned ? "Income received this month plus pay you expect before the month ends" : "";
     setKpiAmount(incomeCard, formatCompactKpiCurrency(actualIncome));
     setKpiTrend(incomeCard, actualIncome, previousIncome);
   }
@@ -4656,7 +4800,8 @@ function openTransferDialog() {
   document.body.append(dialog);
   const form = dialog.querySelector("[data-transfer-form]");
   form.elements.to.selectedIndex = Math.min(1, accounts.length - 1);
-  dialog.querySelector(".inventory-dialog-close").addEventListener("click", () => dialog.close());
+  dialog.querySelector(".inventory-dialog-close").addEventListener("click", () => requestDialogClose(dialog));
+  guardFormDialog(dialog);
   dialog.querySelector("[data-transfer-cancel]").addEventListener("click", () => dialog.close());
   form.addEventListener("submit", event => {
     event.preventDefault();
@@ -4977,11 +5122,12 @@ function openInventoryDialog(action, editId = null) {
     applyAssetDefaults();
     refreshAssetTaxTreatment();
   });
-  dialog.querySelector(".inventory-dialog-close").addEventListener("click", () => dialog.close());
+  dialog.querySelector(".inventory-dialog-close").addEventListener("click", () => requestDialogClose(dialog));
   dialog.querySelector(".inventory-cancel").addEventListener("click", () => dialog.close());
   dialog.addEventListener("click", event => {
-    if (event.target === dialog) dialog.close();
+    if (event.target === dialog) requestDialogClose(dialog);
   });
+  guardFormDialog(dialog);
   form.addEventListener("submit", event => {
     event.preventDefault();
     const formData = new FormData(form);
@@ -5145,6 +5291,11 @@ function openPowerUpDialog(kind, editId = null, preset = {}) {
   const incomeDate = preset.date || editing?.date || editing?.expectedDate || nextPaydayDate();
   const expectedSources = dataAtOpen.incomes.filter(item => item.status !== "received");
   const transactionAccounts = getInventoryEntries().filter(item => item.type === "asset" && ["Bank accounts", "Mobile money", "Cash & savings", "Money market funds", "SACCO deposits"].includes(item.category));
+  const amountField = `<label class="inventory-form-field">
+          <span data-income-amount-label>${isIncome ? "Amount per month (KSh)" : "Amount (KSh)"}</span>
+          <input name="amount" type="number" min="0" step="0.01" inputmode="decimal" placeholder="0" required>
+          ${isIncome ? `<small data-salary-net-preview hidden></small>` : ""}
+        </label>`;
   const dialog = document.createElement("dialog");
   dialog.className = "inventory-dialog";
   dialog.innerHTML = `
@@ -5161,12 +5312,13 @@ function openPowerUpDialog(kind, editId = null, preset = {}) {
           <span>${isIncome ? "Source name" : isSpending ? "Expense name" : "Budget name"}</span>
           <input name="name" type="text" maxlength="60" placeholder="${isIncome ? "e.g. Salary, dividend, or interest" : isSpending ? "e.g. Groceries" : "e.g. Rent"}" required>
         </label>
+        ${isSpending ? amountField : ""}
         ${isIncome ? `<label class="inventory-form-field">
           <span>Income category</span>
           <span class="income-category-select-wrap"><span class="income-category-select-icon" aria-hidden="true">${incomeCategories[0].icon}</span><select name="category" data-dd-icons="income" required>${incomeCategories.map(category => `<option value="${category.label}">${category.label}</option>`).join("")}</select></span>
         </label>` : isSpending ? `<label class="inventory-form-field">
           <span>Category</span>
-          <span class="income-category-select-wrap budget-category-select-wrap"><span class="income-category-select-icon budget-category-select-icon" aria-hidden="true">${budgetCategoryIcons[budgetCategories[0]]}</span><select name="category" data-dd-icons="budget" required>${budgetCategories.map(category => `<option value="${category}">${category}</option>`).join("")}</select></span>
+          <span class="income-category-select-wrap budget-category-select-wrap"><span class="income-category-select-icon budget-category-select-icon" aria-hidden="true">${budgetCategoryIcons[budgetCategories[0]]}</span><select name="category" data-dd-icons="budget" required><option value="" selected hidden>Choose a category</option>${budgetCategories.map(category => `<option value="${category}">${category}</option>`).join("")}</select></span>
         </label>` : `<label class="inventory-form-field">
           <span>Category</span>
           <span class="income-category-select-wrap budget-category-select-wrap"><span class="income-category-select-icon budget-category-select-icon" aria-hidden="true">${budgetCategoryIcons[budgetCategories[0]]}</span><select name="category" data-dd-icons="budget" required>${budgetCategories.map(category => `<option value="${category}">${category}</option>`).join("")}</select></span>
@@ -5190,11 +5342,7 @@ function openPowerUpDialog(kind, editId = null, preset = {}) {
           <select name="accountId"><option value="">None</option>${isSpending && !isReceivedIncome ? `<option value="income">Income</option>` : ""}${transactionAccounts.map(item => `<option value="${escapeHTML(item.id)}">${escapeHTML(item.name)} · ${formatKsh(item.amount)}</option>`).join("")}</select>
           <small>${isSpending && !isReceivedIncome ? "Pick an account to lower its balance, or Income if you paid from money you received." : transactionAccounts.length ? "Choose an account to update its recorded balance when you save this entry." : "Add a bank, mobile money, or cash account in Inventory to connect this entry to a balance."}</small>
         </label>` : ""}
-        <label class="inventory-form-field">
-          <span data-income-amount-label>${isIncome ? "Amount per month (KSh)" : "Amount (KSh)"}</span>
-          <input name="amount" type="number" min="0" step="0.01" inputmode="decimal" placeholder="0" required>
-          ${isIncome ? `<small data-salary-net-preview hidden></small>` : ""}
-        </label>
+        ${isSpending ? "" : amountField}
         ${!isSpending && !isReceivedIncome ? `<label class="inventory-form-field budget-repeat-field">
           <span>Repeat this ${isIncome ? "income" : "budget"}</span>
           <span class="budget-repeat-control"><input name="recurring" type="checkbox" checked><span><strong>${isIncome ? "Repeat this income" : "Repeat monthly"}</strong><small>${isIncome ? "Pick how often it arrives below." : "Keep this budget in future months automatically."}</small></span></span>
@@ -5316,11 +5464,12 @@ function openPowerUpDialog(kind, editId = null, preset = {}) {
     syncBudgetCategoryIcon();
     budgetCategorySelect.addEventListener("change", syncBudgetCategoryIcon);
   }
-  dialog.querySelector(".inventory-dialog-close").addEventListener("click", () => dialog.close());
+  dialog.querySelector(".inventory-dialog-close").addEventListener("click", () => requestDialogClose(dialog));
   dialog.querySelector(".inventory-cancel").addEventListener("click", () => dialog.close());
   dialog.addEventListener("click", event => {
-    if (event.target === dialog) dialog.close();
+    if (event.target === dialog) requestDialogClose(dialog);
   });
+  guardFormDialog(dialog);
   form.addEventListener("submit", event => {
     event.preventDefault();
     const formData = new FormData(form);
@@ -5608,7 +5757,8 @@ function openQuestDialog(questId = "") {
   };
   topUpInput?.addEventListener("input", showTopUpPreview);
   form.elements.current?.addEventListener("input", showTopUpPreview);
-  dialog.querySelector(".inventory-dialog-close").addEventListener("click", () => dialog.close());
+  guardFormDialog(dialog);
+  dialog.querySelector(".inventory-dialog-close").addEventListener("click", () => requestDialogClose(dialog));
   dialog.querySelector(".inventory-cancel").addEventListener("click", () => dialog.close());
   form.addEventListener("submit", event => {
     event.preventDefault();
@@ -5720,9 +5870,11 @@ function celebrateQuestCompletion(name) {
   window.setTimeout(() => celebration.remove(), 4600);
 }
 
-function deleteQuest(button) {
+async function deleteQuest(button) {
   const id = typeof button === "string" ? button : button.dataset.deleteQuest;
   if (!id) return;
+  const name = getQuests().find(quest => quest.id === id)?.name || "this goal";
+  if (await confirmAction({ title: `Delete “${name}”?`, text: "Its progress goes too. Your accounts stay as they are. This can’t be undone.", confirm: "Delete", danger: true }) !== "confirm") return;
   try {
     const entries = getInventoryEntries();
     let unlinked = false;
@@ -5816,10 +5968,12 @@ function renderStatsTrend(view, months, currentNetWorth) {
       <div class="stats-cf-months" style="grid-template-columns:repeat(${months.length},minmax(0,1fr))">${months.map((item, index) => `<span title="${escapeHTML(item.key)}">${index % monthEvery === 0 ? escapeHTML(item.label) : ""}</span>`).join("")}</div>
     </div>`;
   }
-  const width = 760;
+  const phoneChart = window.matchMedia("(max-width: 600px)").matches;
+  const width = phoneChart ? 380 : 760;
   const height = view === "net-worth" ? 280 : 220;
-  const left = 60;
-  const right = 740;
+  const left = phoneChart ? 52 : 60;
+  const right = phoneChart ? 370 : 740;
+  const labelEvery = phoneChart ? Math.ceil(months.length / 6) : 1;
   const top = view === "net-worth" ? 30 : 20;
   const bottom = view === "net-worth" ? 236 : 178;
   const selected = view === "net-worth"
@@ -5844,7 +5998,7 @@ function renderStatsTrend(view, months, currentNetWorth) {
     const yy = top + (bottom - top) * index / 3;
     return `<line class="stats-chart-grid" x1="${left}" y1="${yy}" x2="${right}" y2="${yy}"/><text class="stats-chart-axis" x="${left - 8}" y="${yy + 4}" text-anchor="end">${formatCompactKsh(value)}</text>`;
   }).join("") + `<line class="stats-chart-y-axis" x1="${left}" y1="${top}" x2="${left}" y2="${bottom}"/>`;
-  const monthLabels = months.map((item, index) => `<text class="stats-chart-month" x="${x(index)}" y="${height - 14}" text-anchor="middle">${escapeHTML(item.label)}</text>`).join("");
+  const monthLabels = months.map((item, index) => index % labelEvery ? "" : `<text class="stats-chart-month" x="${x(index)}" y="${height - 14}" text-anchor="middle">${escapeHTML(item.label)}</text>`).join("");
   let content = "";
   {
     const points = selected.map(item => ({ ...item, index: keyIndex.get(item.month) })).filter(item => item.index !== undefined);
@@ -5852,10 +6006,10 @@ function renderStatsTrend(view, months, currentNetWorth) {
       const previous = points[index];
       return `<line class="stats-chart-net-line" x1="${x(previous.index)}" y1="${y(previous.value)}" x2="${x(item.index)}" y2="${y(item.value)}"/>`;
     }).join("") + points.map(item => `<circle class="stats-chart-net-point" cx="${x(item.index)}" cy="${y(item.value)}" r="5"><title>${escapeHTML(item.month)} net worth snapshot: ${escapeHTML(formatKsh(item.value))}</title></circle>`).join("");
-    if (!points.length) content = `<text class="stats-chart-empty" x="400" y="120" text-anchor="middle">Net worth history will appear as monthly snapshots are recorded.</text>`;
+    if (!points.length) content = `<text class="stats-chart-empty" x="${width / 2}" y="120" text-anchor="middle">Net worth history will appear as monthly snapshots are recorded.</text>`;
   }
   const aria = "Recorded net worth trend";
-  return `<svg class="stats-trend-chart${view === "net-worth" ? " is-net-worth" : ""}" viewBox="0 0 ${width} ${height}" role="img" aria-label="${aria}">${grid}${content}${monthLabels}</svg>`;
+  return `<svg class="stats-trend-chart${view === "net-worth" ? " is-net-worth" : ""}${phoneChart ? " is-phone" : ""}" viewBox="0 0 ${width} ${height}" role="img" aria-label="${aria}">${grid}${content}${monthLabels}</svg>`;
 }
 
 function renderStatsPage() {
@@ -6133,7 +6287,9 @@ document.addEventListener("click", event => {
 
 // Select a page, refresh its data, and update the active tab and URL.
 function showPage(page) {
+  if (page !== "Settings" && holdForUnsavedSettings(() => showPage(page))) return;
   updateAssetBalancesDaily();
+  if (page !== "Settings") settingsDetailEntry = false;
   if (crumb.textContent === "Settings" && page !== "Settings") {
     settingsMobileView = "menu";
     setAccent(getStoredSettings().accentProfile);
@@ -6154,7 +6310,7 @@ function showPage(page) {
   });
   crumb.textContent = page;
   if (page === "Dashboard") {
-    window.location.hash = "dashboard";
+    setRoute("dashboard");
     content.innerHTML = dashboardMarkup;
     setPrivacyMode(appShell.classList.contains("privacy-mode"));
     updateDashboardWelcome();
@@ -6164,43 +6320,43 @@ function showPage(page) {
     return;
   }
   if (page === "Inventory") {
-    window.location.hash = "inventory";
+    setRoute("inventory");
     content.innerHTML = renderInventoryPage();
     return;
   }
   if (page === "Power-Up") {
-    window.location.hash = "power-up";
+    setRoute("power-up");
     content.innerHTML = renderPowerUpPage();
     return;
   }
   if (page === "Quests") {
-    window.location.hash = "quests";
+    setRoute("quests");
     content.innerHTML = renderQuestsPage();
     return;
   }
   if (page === "Stats") {
-    window.location.hash = "stats";
+    setRoute("stats");
     content.innerHTML = renderStatsPage();
     return;
   }
   if (page === "Achievements") {
-    window.location.hash = "achievements";
+    setRoute("achievements");
     content.innerHTML = renderAchievementsPage();
     return;
   }
   if (page === "Contact") {
-    window.location.hash = "contact";
+    setRoute("contact");
     content.innerHTML = renderContactPage();
     setupContactFaq();
     return;
   }
   if (page === "Profile") {
-    window.location.hash = "profile";
+    setRoute("profile");
     content.innerHTML = renderProfilePage();
     return;
   }
   if (page === "Settings") {
-    window.location.hash = "settings";
+    setRoute("settings");
     content.innerHTML = renderSettingsPage();
     setupSettingsTabs();
     window.dispatchEvent(new CustomEvent("netraos:settings-rendered"));
@@ -6208,7 +6364,7 @@ function showPage(page) {
   }
   const info = pageDescriptions[page];
   if (!info) return;
-  window.location.hash = encodeURIComponent(page.toLowerCase());
+  setRoute(encodeURIComponent(page.toLowerCase()));
   content.innerHTML = `
     <section class="empty-state">
       <div class="empty-card">
@@ -6234,7 +6390,7 @@ const settingsActionRoutes = {
   security: ["privacy", "security", "Session & passkeys", "#autolock-settings"],
   autolock: ["privacy", "security", "Session & passkeys", "[data-autolock-field]", "#lock-timeout-minutes"],
   shield: ["privacy", "security", "Session & passkeys", "[data-shield-field]", '[name="privacyShield"]'],
-  reminders: ["privacy", "reminders", "Nudges", '.settings-panel[data-settings-section="reminders"]'],
+  reminders: ["privacy", "reminders", "Reminders", '.settings-panel[data-settings-section="reminders"]'],
   data: ["privacy", "danger", "Reset or delete data", ".settings-danger-zone"]
 };
 function revealSetting(action) {
@@ -6254,6 +6410,7 @@ function revealSetting(action) {
 }
 
 function navigateToAction(page, action = "") {
+  if (holdForUnsavedSettings(() => navigateToAction(page, action))) return;
   if (page === "Power-Up") activePowerTab = action === "budget" || action === "spending" || action === "add-budget" ? "budget" : "income";
   if (page === "Quests" && action && action !== "add") activeQuestFilter = "all";
   if (page === "Settings" && settingsActionRoutes[action]) {
@@ -6359,7 +6516,7 @@ function renderPowerUpPage() {
       const category = incomeCategoryByLabel[item.category];
       const received = item.status === "received";
       const frequency = incomeFrequency(item);
-      const cadenceLabel = received ? `Received ${item.date || ""}` : frequency === "once" ? `Expected ${item.expectedDate || item.startMonth || ""}` : item.category === "Salary" ? `${incomeCadenceLabel(item)} · Payday ${ordinalDay(getStoredSettings().paydayAnchorDay)}` : `${incomeCadenceLabel(item)} · next ${item.expectedDate || "date to set"}`;
+      const cadenceLabel = received ? `Received ${formatShortDate(item.date)}` : frequency === "once" ? `Expected ${item.expectedDate || item.startMonth || ""}` : item.category === "Salary" ? `${incomeCadenceLabel(item)} · Payday ${ordinalDay(getStoredSettings().paydayAnchorDay)}` : `${incomeCadenceLabel(item)} · next ${item.expectedDate || "date to set"}`;
       return `
         <div class="power-row">
           <span class="power-row-icon income-icon" aria-hidden="true">${category?.icon || '<svg viewBox="0 0 24 24"><path d="M4 18h16M6 15l4-4 3 3 5-6M15 8h3v3"/></svg>'}</span>
@@ -6398,7 +6555,7 @@ function renderPowerUpPage() {
           <span class="power-row-icon spending-icon" aria-hidden="true">${budgetCategoryIcons[item.category] || budgetCategoryIcons.Other}</span>
           <span class="power-row-name">
             <strong>${escapeHTML(item.name)}</strong>
-            <small>${escapeHTML(item.category)} · ${escapeHTML(item.date || item.month || monthKey())}${item.recurring ? " · Repeats monthly" : ""}${item.notes ? " · " + escapeHTML(item.notes) : ""}</small>
+            <small>${escapeHTML(item.category)} · ${escapeHTML(formatShortDate(item.date || item.month || monthKey()))}${item.recurring ? " · Repeats monthly" : ""}${item.notes ? " · " + escapeHTML(item.notes) : ""}</small>
           </span>
           <strong class="power-row-amount">${formatKsh(item.amount)}</strong>
           <button class="inventory-row-edit" type="button" data-edit-power-item="spending" data-item-id="${escapeHTML(item.id)}" aria-label="Edit ${escapeHTML(item.name)}" title="Edit spending item">Edit</button>
@@ -6429,7 +6586,7 @@ function renderPowerUpPage() {
           <span class="isc-text"><span class="isc-name">Budget</span><strong class="isc-amount">${formatCompactKpiCurrency(totals.reportBudget)}</strong></span>
         </article>
       </section>
-      <div class="power-fab-row" data-power-fab-row role="group" aria-label="Add to Power-Up" hidden>${powerFabActions.map(action => `<button type="button" data-power-fab="${action.kind}" aria-label="${action.label}" title="${action.label}">${action.icon}</button>`).join("")}</div>
+      <div class="power-fab-row" data-power-fab-row role="group" aria-label="Add to Power-Up" hidden>${powerFabActions.map(action => `<button type="button" data-power-fab="${action.kind}">${action.icon}<span>${action.label}</span></button>`).join("")}</div>
 
       <section class="inventory-summary power-summary" aria-label="Monthly plan summary">
         <article class="inventory-summary-card power-sum-spending">
@@ -7535,10 +7692,12 @@ function showAutoLockNudge() {
   const settings = getStoredSettings();
   if (appShell.hidden || settings.autoLockPromptDismissed || isAutoLockSetUp(settings)) return;
   // Never stack on top of another dialog the user is working in; try again shortly.
-  if (document.querySelector("dialog[open]")) {
+  if (startupNudgeShown) return;
+  if (startupIsBusy()) {
     autoLockNudgeTimer = window.setTimeout(showAutoLockNudge, 5000);
     return;
   }
+  startupNudgeShown = true;
   try { sessionStorage.setItem(autoLockNudgeSessionKey, "1"); } catch { /* Optional. */ }
 
   const dialog = document.createElement("dialog");
@@ -7572,7 +7731,7 @@ function showAutoLockNudge() {
   const form = dialog.querySelector("form");
   const optOut = dialog.querySelector('[name="dismissForever"]');
   let goToSettings = false;
-  dialog.querySelector(".inventory-dialog-close").addEventListener("click", () => dialog.close());
+  dialog.querySelector(".inventory-dialog-close").addEventListener("click", () => requestDialogClose(dialog));
   dialog.querySelector(".inventory-cancel").addEventListener("click", () => dialog.close());
   dialog.addEventListener("click", event => { if (event.target === dialog) dialog.close(); });
   form.addEventListener("submit", event => {
@@ -9572,6 +9731,8 @@ document.addEventListener("submit", async event => {
 
   if (form.matches("[data-account-form='profile']")) {
     event.preventDefault();
+    const afterSave = settingsAfterSave;
+    settingsAfterSave = null;
     const formData = new FormData(form);
     const existingProfile = getStoredProfile() || {};
     const photoInput = form.querySelector('input[name="photo"]');
@@ -9622,6 +9783,7 @@ document.addEventListener("submit", async event => {
         activeSettingsTab = "profile";
         showPage("Settings");
       } else showPage("Profile");
+      afterSave?.();
       showToast("Profile saved.");
     } catch {
       showToast("Unable to save the profile.");
@@ -9630,6 +9792,8 @@ document.addEventListener("submit", async event => {
 
   if (form.matches("[data-account-form='settings']")) {
     event.preventDefault();
+    const afterSave = settingsAfterSave;
+    settingsAfterSave = null;
     const formData = new FormData(form);
     const previousSettings = getStoredSettings();
     const paydayRaw = String(formData.get("paydayAnchorDay") ?? "").trim();
@@ -9763,6 +9927,7 @@ document.addEventListener("submit", async event => {
       showPage(crumb.textContent);
       scheduleAutoLock();
       maybePromptForBackup();
+      afterSave?.();
       showToast("Settings saved.");
     } catch {
       showToast("Couldn’t save your settings. Please try again.");
@@ -9771,7 +9936,7 @@ document.addEventListener("submit", async event => {
 });
 
 // Route clicks for app actions, dialog controls, profile menus, and privacy controls.
-document.addEventListener("click", event => {
+document.addEventListener("click", async event => {
   const target = event.target;
   const homeLink = target.closest("[data-home-link]");
   if (homeLink) {
@@ -9874,6 +10039,24 @@ document.addEventListener("click", event => {
     if (menu) menu.hidden = !open;
     return;
   }
+  if (button.matches("[data-phone-account-go]")) {
+    closePhoneAccountMenu();
+    const [page, action] = button.dataset.phoneAccountGo.split(":");
+    if (action) navigateToAction(page, action);
+    else showPage(page);
+    return;
+  }
+  if (button.matches("[data-phone-currency]")) {
+    document.querySelector(".currency-select")?.click();
+    const popover = document.querySelector(".action-popover");
+    if (popover) {
+      const rect = button.getBoundingClientRect();
+      popover.style.left = Math.max(12, Math.min(rect.left, window.innerWidth - popover.offsetWidth - 12)) + "px";
+      popover.style.top = Math.max(12, Math.min(rect.bottom + 6, window.innerHeight - popover.offsetHeight - 12)) + "px";
+    }
+    closePhoneAccountMenu();
+    return;
+  }
   if (button.matches("[data-phone-sign-out]")) {
     const profileButton = document.querySelector(".profile-button");
     const menu = document.querySelector("#phone-account-menu");
@@ -9968,7 +10151,7 @@ document.addEventListener("click", event => {
     return;
   }
   if (button.matches("[data-settings-action]")) {
-    if (button.dataset.settingsAction === "replay-tour") { showPage("Dashboard"); startAppTour({ force: true }); }
+    if (button.dataset.settingsAction === "replay-tour") { showPage("Dashboard"); startAppTour({ force: true, full: true }); }
     if (button.dataset.settingsAction === "export-json") downloadAllLocalData("json");
     else if (button.dataset.settingsAction === "export-csv") downloadAllLocalData("csv");
     else if (button.dataset.settingsAction === "download-summary-csv") downloadSummary();
@@ -10196,6 +10379,10 @@ document.addEventListener("click", event => {
     return;
   }
   if (button.matches("[data-delete-power-item]")) {
+    const current = getPowerUpData();
+    const item = [...current.incomes, ...current.budgets, ...current.spending].find(entry => entry.id === button.dataset.itemId);
+    const movesMoney = Boolean(item?.accountId) && (button.dataset.deletePowerItem === "spending" || item.status === "received");
+    if (await confirmAction({ title: `Delete “${item?.name || "this item"}”?`, text: `${movesMoney ? "The linked account balance will be adjusted. " : ""}This can’t be undone.`, confirm: "Delete", danger: true }) !== "confirm") return;
     const data = getPowerUpData();
     const list = button.dataset.deletePowerItem === "income"
       ? "incomes"
@@ -10227,6 +10414,8 @@ document.addEventListener("click", event => {
   }
   if (button.matches(".inventory-delete")) {
     const id = button.dataset.deleteEntry;
+    const name = getInventoryEntries().find(entry => entry.id === id)?.name || "this item";
+    if (await confirmAction({ title: `Delete “${name}”?`, text: "It will no longer count towards your net worth. This can’t be undone.", confirm: "Delete", danger: true }) !== "confirm") return;
     const entries = getInventoryEntries().filter(entry => entry.id !== id);
     try {
       saveInventoryEntries(entries);
@@ -10316,6 +10505,7 @@ function enhanceSelect(select) {
   const buildList = () => {
     list.replaceChildren();
     const addOption = (option, parent) => {
+      if (option.hidden) return;
       const item = document.createElement("button");
       item.type = "button";
       item.className = "dd-option";
@@ -10606,6 +10796,57 @@ window.addEventListener("netraos-auth-event", event => {
     showPasswordResetForm();
   }
 });
+function closeTopOverlay() {
+  const dialog = [...document.querySelectorAll("dialog[open]")].pop();
+  if (dialog) {
+    if (dialog.dispatchEvent(new Event("cancel", { cancelable: true }))) dialog.close();
+    return true;
+  }
+  if (appTourState) { endAppTour(true); return true; }
+  if (helpChatOpen) { helpChatOpen = false; renderHelpChat(); return true; }
+  if (document.querySelector(".action-popover")) { closePopover(); return true; }
+  if (document.querySelector(".notification-center")) { closeNotificationCenter(); return true; }
+  if (phoneAccountMenu && !phoneAccountMenu.hidden) {
+    phoneAccountMenu.hidden = true;
+    document.querySelector(".profile-button")?.setAttribute("aria-expanded", "false");
+    return true;
+  }
+  if (appShell.classList.contains("more-menu-open")) { setMobileMoreMenu(false); return true; }
+  if (appShell.classList.contains("drawer-open")) { setNavDrawer(false); return true; }
+  if (document.querySelector("[data-power-fab-row]")?.hidden === false) { setPowerFab(false); return true; }
+  return false;
+}
+// Back closes whatever is open on top first, then returns to the previous screen.
+window.addEventListener("popstate", () => {
+  const hash = decodeURIComponent(window.location.hash.slice(1)).toLowerCase();
+  const isDetail = window.history.state?.netraosDetail === true;
+  if (hash === routeHash && isDetail === settingsDetailEntry) return;
+  const stay = () => window.history.pushState(settingsDetailEntry ? { netraosDetail: true } : null, "", `#${routeHash}`);
+  if (appShell.hidden) {
+    // A locked workspace stays locked.
+    if (localAppSessionActive) { stay(); return; }
+    if (hash === "welcome") showPhoneWelcome();
+    else if (hash === "intro") showPhoneIntro();
+    else if (hash === "home") showPublicPage("landing");
+    else if (["login", "signup", "terms", "privacy", "cookies"].includes(hash)) showPublicPage(hash);
+    return;
+  }
+  if (closeTopOverlay()) { stay(); return; }
+  const page = appRouteByHash[hash];
+  if (!page) { window.history.replaceState(null, "", `#${routeHash}`); return; }
+  if (page === crumb.textContent) {
+    if (settingsDetailEntry && !isDetail) {
+      if (settingsReturnToMenu?.()) settingsDetailEntry = false;
+      else stay();
+    } else window.history.replaceState(null, "", `#${routeHash}`);
+    return;
+  }
+  if (isDetail) window.history.replaceState(null, "", `#${hash}`);
+  const previousRoute = routeHash, previousDetail = settingsDetailEntry;
+  showPage(page);
+  // Unsaved settings can hold the page open; put its address back.
+  if (crumb.textContent !== page) { routeHash = previousRoute; settingsDetailEntry = previousDetail; stay(); }
+});
 // Clicking a notification while NetraOS is already open goes to its page.
 navigator.serviceWorker?.addEventListener("message", event => {
   const page = event.data?.type === "netraos-open-page" ? appRouteByHash[event.data.page] : "";
@@ -10889,7 +11130,7 @@ function showCookieBanner() {
   banner.className = "cookie-banner";
   banner.dataset.cookieBanner = "";
   banner.setAttribute("aria-label", "Cookie preferences notice");
-  banner.innerHTML = `<div class="cookie-banner-copy"><strong>A quick note about cookies</strong><p>We remember your settings and keep you signed in on this device. We don’t use advertising cookies or collect information about how you use the app. You can choose whether we may do that if this changes later.</p><a href="#cookies" data-public-action="cookies">Learn more</a></div><div class="cookie-actions"><button type="button" class="cookie-button secondary" data-cookie-manage>Choose settings</button><button type="button" class="cookie-button secondary" data-cookie-reject>No thanks</button><button type="button" class="cookie-button" data-cookie-accept>That’s okay</button></div>`;
+  banner.innerHTML = `<div class="cookie-banner-copy"><strong>A quick note about cookies</strong><p>We keep you signed in and remember your settings. No advertising cookies. You choose whether we may study how the app is used in future. </p><a href="#cookies" data-public-action="cookies">Learn more</a></div><div class="cookie-actions"><button type="button" class="cookie-button secondary" data-cookie-manage>Choose settings</button><button type="button" class="cookie-button secondary" data-cookie-reject>No thanks</button><button type="button" class="cookie-button" data-cookie-accept>That’s okay</button></div>`;
   document.body.append(banner);
   banner.querySelector("[data-cookie-accept]").addEventListener("click", () => {
     try {
@@ -11085,7 +11326,9 @@ function appTourTarget(step) {
   return null;
 }
 
-function startAppTour({ force = false } = {}) {
+// New accounts see six short steps; Settings can replay the full tour.
+const firstTourTitles = ["Start here", "Your net worth", "Hide your amounts", "Accounts and debts", "Your monthly plan", "Savings goals"];
+function startAppTour({ force = false, full = false } = {}) {
   if (appTourState || appShell.hidden) return;
   if (!force && (appTourSeen() || document.querySelector("dialog[open]"))) {
     appTourPending = false;
@@ -11104,10 +11347,11 @@ function startAppTour({ force = false } = {}) {
   tip.setAttribute("aria-labelledby", "tour-title");
   tip.innerHTML = '<h2 id="tour-title"></h2><p data-tour-text aria-live="polite"></p><div class="tour-foot"><span class="tour-count" data-tour-count></span><button class="tour-btn" type="button" data-tour-skip>Skip</button><button class="tour-btn" type="button" data-tour-back>Back</button><button class="tour-btn tour-btn-primary" type="button" data-tour-next>Next</button></div>';
   document.body.append(shield, spot, tip);
-  appTourState = { index: 0, shield, spot, tip, opener: document.activeElement };
+  const steps = full ? appTourSteps : firstTourTitles.map(title => appTourSteps.find(step => step.title === title));
+  appTourState = { index: 0, steps, shield, spot, tip, opener: document.activeElement };
   const go = delta => {
     const next = appTourState.index + delta;
-    if (next >= appTourSteps.length) endAppTour(true);
+    if (next >= steps.length) endAppTour(true);
     else if (next >= 0) showAppTourStep(next);
   };
   tip.querySelector("[data-tour-next]").addEventListener("click", () => go(1));
@@ -11136,14 +11380,14 @@ function showAppTourStep(index) {
   const state = appTourState;
   if (!state) return;
   state.index = index;
-  const step = appTourSteps[index];
+  const step = state.steps[index];
   setPowerFab(false);
   if (crumb.textContent !== step.page) showPage(step.page);
   state.tip.querySelector("#tour-title").textContent = step.title;
   state.tip.querySelector("[data-tour-text]").textContent = step.text;
-  state.tip.querySelector("[data-tour-count]").textContent = (index + 1) + " of " + appTourSteps.length;
+  state.tip.querySelector("[data-tour-count]").textContent = (index + 1) + " of " + state.steps.length;
   state.tip.querySelector("[data-tour-back]").disabled = index === 0;
-  state.tip.querySelector("[data-tour-next]").textContent = index === appTourSteps.length - 1 ? "Done" : "Next";
+  state.tip.querySelector("[data-tour-next]").textContent = index === state.steps.length - 1 ? "Done" : "Next";
   window.setTimeout(() => {
     if (appTourState !== state) return;
     if (step.onEnter) step.onEnter();
@@ -11160,7 +11404,7 @@ function positionAppTour() {
   const state = appTourState;
   if (!state) return;
   const { spot, tip } = state;
-  const target = appTourTarget(appTourSteps[state.index]);
+  const target = appTourTarget(state.steps[state.index]);
   const vw = window.innerWidth, vh = window.innerHeight, pad = 8, gap = 14;
   const clamp = (value, min, max) => Math.max(min, Math.min(max, value));
   const tw = tip.offsetWidth, th = tip.offsetHeight;
@@ -11188,13 +11432,14 @@ function endAppTour(markSeen) {
   const state = appTourState;
   if (!state) return;
   setPowerFab(false);
+  // Go home while the tour still owns the address, so it leaves no extra Back step.
+  if (crumb.textContent !== "Dashboard") showPage("Dashboard");
   appTourState = null;
   document.removeEventListener("keydown", state.onKey, true);
   window.removeEventListener("resize", state.onMove);
   window.removeEventListener("scroll", state.onMove, true);
   state.shield.remove(); state.spot.remove(); state.tip.remove();
   if (markSeen) { try { appStorage.setItem(appTourStorageKey + ":" + appTourAccountId, "true"); } catch { /* Tour may repeat if storage is unavailable. */ } }
-  if (crumb.textContent !== "Dashboard") showPage("Dashboard");
   state.opener?.focus?.({ preventScroll: true });
   completeTourSequence();
 }
