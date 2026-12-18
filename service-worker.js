@@ -28,13 +28,13 @@ try {
   // Offline shell and non-push app behavior remain available if Firebase is not configured.
 }
 
-const CACHE_NAME = "netraos-shell-20261217-03";
+const CACHE_NAME = "netraos-shell-20261217-05";
 const SHELL_ASSETS = [
   "./",
   "./index.html",
-  "./css/style.css?v=online-only-20261217-1",
+  "./css/style.css?v=settings-links-20261217-1",
   "./css/mobile-accessibility.css?v=category-label-icons-20261115-1",
-  "./js/scrip.js?v=push-delivery-20261217-1",
+  "./js/scrip.js?v=settings-links-20261217-2",
   "./js/supabase-sync.js?v=online-only-20261217-1",
   "./js/app-storage.js?v=online-only-20261217-1",
   "./js/supabase-config.js",

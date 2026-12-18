@@ -316,9 +316,9 @@ const faqCategories = [
     { q: "What is NetraOS, and how can it help me?", a: "NetraOS is a personal finance workspace for bringing your assets, debts, income, spending, budgets, and savings goals together. It helps you see your net worth and cash flow, plan what to do with your money, and estimate Kenya take-home pay—all in one place. You enter and manage your figures yourself; NetraOS organizes them so you can make more informed decisions." }
   ]},
   { id: "security", label: "System & Security", items: [
-    { q: "How can I keep my account safe?", a: "Use a strong password, keep your device secure, and download a backup from Settings from time to time.", action: { label: "Open Settings", target: "Settings" } },
+    { q: "How can I keep my account safe?", a: "Use a strong password, keep your device secure, and download a backup from Settings from time to time.", action: { label: "Open Settings", target: "Settings:security" } },
     { q: "Does NetraOS link directly to my bank account or M-Pesa?", a: "No. You enter or update balances and income yourself. NetraOS never asks for online-banking passwords, API keys or M-Pesa credentials, so your real accounts stay isolated from it." },
-    { q: "What is the Privacy Shield, and how do I use it?", a: "The Privacy Shield is a toggle for viewing your numbers in public. Click the eye icon in the top bar, or press <kbd>Shift</kbd> + <kbd>S</kbd>, and every currency figure is masked until you switch it off again. You can change the shortcut to <kbd>Alt</kbd> + <kbd>Shift</kbd> + <kbd>S</kbd>, or turn it off, in Settings.", action: { label: "Open Settings", target: "Settings" } }
+    { q: "What is the Privacy Shield, and how do I use it?", a: "The Privacy Shield is a toggle for viewing your numbers in public. Click the eye icon in the top bar, or press <kbd>Shift</kbd> + <kbd>S</kbd>, and every currency figure is masked until you switch it off again. You can change the shortcut to <kbd>Alt</kbd> + <kbd>Shift</kbd> + <kbd>S</kbd>, or turn it off, in Settings.", action: { label: "Open Settings", target: "Settings:shield" } }
   ]},
   { id: "dispatch", label: "Income & Auto-Router", items: [
     { q: "How does NetraOS help me split my paycheck?", a: "Record recurring monthly income in Power-Up to receive an optional in-app suggestion based on net income: 55% for essentials, 10% for debt or investment, 15% for short-term goals, 15% for long-term goals, and 5% for flexible spending. The suggestion includes the rent cap, prioritizes an incomplete emergency fund, and uses quest deadlines and priority to split goal contributions. You stay in control and choose whether to follow it. The <b>Smart Auto-Router</b> is <b>coming soon</b>; it is designed to make and apply transfers automatically.", action: { label: "Open Power-Up", target: "Power-Up" } },
@@ -327,16 +327,16 @@ const faqCategories = [
   ]},
   { id: "tax", label: "Kenya Statutory Tax", items: [
     { q: "How does NetraOS calculate Kenya take-home pay?", a: "The Take-Home Calculator in Power-Up runs gross pay through the current schedules built into the app: <b>PAYE</b> on graduated bands less the KSh 2,400 monthly personal relief, <b>NSSF</b> Tier I and II contributions, <b>SHIF</b> at 2.75% (minimum KSh 300), and the <b>Affordable Housing Levy</b> at 1.5% of gross pay. Figures are estimates for planning, so verify against official guidance.", action: { label: "Open Power-Up", target: "Power-Up" } },
-    { q: "Can I switch statutory deductions on or off?", a: "Yes. In Settings you can toggle PAYE, NSSF, SHIF and the Housing Levy individually, and add personal relief, insurance relief or a custom relief. The calculator can start from gross salary or from net take-home pay.", action: { label: "Open Settings", target: "Settings" } }
+    { q: "Can I switch statutory deductions on or off?", a: "Yes. In Settings you can toggle PAYE, NSSF, SHIF and the Housing Levy individually, and add personal relief, insurance relief or a custom relief. The calculator can start from gross salary or from net take-home pay.", action: { label: "Open Settings", target: "Settings:tax" } }
   ]},
   { id: "yield", label: "Assets & Yield", items: [
     { q: "Why should I enter annual return rates (% p.a.) on my asset cards?", a: "A return rate lets each asset card on the Inventory page show its <b>net yield</b> and <b>monthly passive income</b>, so you can see what your money earns and compare it with what your loans cost.", action: { label: "Open Inventory", target: "Inventory" } },
     { q: "Does NetraOS account for Withholding Tax on investment returns?", a: "Yes. Treasury Bonds and Treasury Bills apply 15% withholding when you withdraw, SACCO returns apply 10% on withdrawal, and Infrastructure Bonds have no withholding tax." }
   ]},
   { id: "data", label: "Backup & Maintenance", items: [
-    { q: "How do I transfer my NetraOS data to a new laptop or phone?", a: "Open Settings and choose <b>Download all data (JSON)</b> and save the file. On the new device open NetraOS, go to Settings and use <b>Restore a JSON backup</b> to bring everything back. A CSV export is available too, and a monthly backup reminder can be switched on.", action: { label: "Open Settings", target: "Settings" } },
-    { q: "How do I clear my NetraOS data?", a: "In Settings choose <b>Factory reset · Clear all NetraOS data</b>, confirm your password, and follow the prompts. This cannot be undone, so download a backup first.", action: { label: "Open Settings", target: "Settings" } },
-    { q: "How do I permanently delete my account?", a: "In Settings choose <b>Delete account permanently</b>, re-enter your password, and type <b>DELETE</b> to confirm. This cannot be undone, so download a backup first.", action: { label: "Open Settings", target: "Settings" } }
+    { q: "How do I transfer my NetraOS data to a new laptop or phone?", a: "Open Settings and choose <b>Download all data (JSON)</b> and save the file. On the new device open NetraOS, go to Settings and use <b>Restore a JSON backup</b> to bring everything back. A CSV export is available too, and a monthly backup reminder can be switched on.", action: { label: "Open Settings", target: "Settings:backups" } },
+    { q: "How do I clear my NetraOS data?", a: "In Settings choose <b>Factory reset · Clear all NetraOS data</b>, confirm your password, and follow the prompts. This cannot be undone, so download a backup first.", action: { label: "Open Settings", target: "Settings:data" } },
+    { q: "How do I permanently delete my account?", a: "In Settings choose <b>Delete account permanently</b>, re-enter your password, and type <b>DELETE</b> to confirm. This cannot be undone, so download a backup first.", action: { label: "Open Settings", target: "Settings:data" } }
   ]}
 ];
 
@@ -438,10 +438,10 @@ function setupLandingFaq() {
       document.body.classList.remove("auth-view");
       publicShell.hidden = true;
       appShell.hidden = false;
-      showPage(target);
+      navigateToAction(...target.split(":"));
     } else {
       showPublicPage("signup");
-      showToast(`Create your free vault to open ${target}.`);
+      showToast(`Create your free vault to open ${target.split(":")[0]}.`);
     }
   }));
 }
@@ -2426,9 +2426,9 @@ function renderSettingsPage() {
         <section class="settings-tab-panel" id="settings-panel-privacy" role="tabpanel" aria-labelledby="settings-tab-privacy" data-settings-panel="privacy" tabindex="0" ${activeSettingsTab === "privacy" ? "" : "hidden"}>
         <section class="panel settings-panel settings-privacy-panel" data-settings-section="security" id="autolock-settings" tabindex="-1"><div class="panel-heading"><div><h2>Keep it private</h2></div></div>
           <p class="settings-disclosure">Your PIN keeps nosy people out of the app on this device. It doesn’t encrypt your data.</p>
-          <label class="settings-field"><span><strong>Hide my numbers</strong><small>Blurs amounts when someone’s peeking.</small></span><input name="privacyShield" type="checkbox" ${privacyEnabled ? "checked" : ""}></label>
+          <label class="settings-field" data-shield-field><span><strong>Hide my numbers</strong><small>Blurs amounts when someone’s peeking.</small></span><input name="privacyShield" type="checkbox" ${privacyEnabled ? "checked" : ""}></label>
           <label class="settings-field"><span><strong>Quick-hide key</strong></span><select name="privacyShortcut"><option value="Shift+S" ${settings.privacyShortcut === "Shift+S" ? "selected" : ""}>Shift + S</option><option value="Alt+Shift+S" ${settings.privacyShortcut === "Alt+Shift+S" ? "selected" : ""}>Alt + Shift + S</option><option value="Off" ${settings.privacyShortcut === "Off" ? "selected" : ""}>Off</option></select></label>
-          <label class="settings-field"><span><strong>Lock when I’m away</strong><small>Needs a 4-digit PIN.</small></span><select id="lock-timeout-minutes" name="lockTimeoutMinutes"><option value="0" ${settings.lockTimeoutMinutes === 0 ? "selected" : ""}>Never</option><option value="1" ${settings.lockTimeoutMinutes === 1 ? "selected" : ""}>After 1 minute</option><option value="5" ${settings.lockTimeoutMinutes === 5 ? "selected" : ""}>After 5 minutes</option><option value="15" ${settings.lockTimeoutMinutes === 15 ? "selected" : ""}>After 15 minutes</option></select></label>
+          <label class="settings-field" data-autolock-field><span><strong>Lock when I’m away</strong><small>Needs a 4-digit PIN.</small></span><select id="lock-timeout-minutes" name="lockTimeoutMinutes"><option value="0" ${settings.lockTimeoutMinutes === 0 ? "selected" : ""}>Never</option><option value="1" ${settings.lockTimeoutMinutes === 1 ? "selected" : ""}>After 1 minute</option><option value="5" ${settings.lockTimeoutMinutes === 5 ? "selected" : ""}>After 5 minutes</option><option value="15" ${settings.lockTimeoutMinutes === 15 ? "selected" : ""}>After 15 minutes</option></select></label>
           <div class="autolock-options settings-pin-card" data-autolock-options data-has-pin="${Boolean((settings.localPinHash || settings.accountPinEnabled))}" ${(settings.lockTimeoutMinutes || (settings.localPinHash || settings.accountPinEnabled)) ? "" : "hidden"}>
             <div class="settings-pin-head"><strong>Your PIN</strong><span class="settings-pin-state">${(settings.localPinHash || settings.accountPinEnabled) ? "All set" : "Not set yet"}</span></div>
             ${(settings.localPinHash || settings.accountPinEnabled) ? '<label class="settings-pin-row"><span>Current PIN</span><input class="pin-small" name="currentPin" type="password" inputmode="numeric" autocomplete="current-password" pattern="[0-9]{4}" maxlength="4" placeholder="••••" aria-label="Current four-digit PIN"></label>' : ""}
@@ -2507,7 +2507,7 @@ function renderSettingsPage() {
           <div class="settings-inline-actions"><button class="secondary-button" type="button" data-settings-action="manage-rates">Set exchange rates</button></div>
           <label class="settings-field"><span><strong>My year starts in</strong></span>${settingsDropdown("financialYearStartMonth", String(settings.financialYearStartMonth), fiscalMonths[settings.financialYearStartMonth - 1] || fiscalMonths[0], "Choose the month your year starts")}</label>
         </section>
-        <section class="panel settings-panel"><div class="panel-heading"><div><h2>Take-home tax</h2></div></div>
+        <section class="panel settings-panel" id="tax-settings"><div class="panel-heading"><div><h2>Take-home tax</h2></div></div>
           <p class="settings-disclosure">Just a rough guide. Check the latest Kenya rules before you rely on it.</p>
           <label class="settings-field"><span><strong>Income tax</strong><small>PAYE</small></span><input name="taxPaye" type="checkbox" ${settings.taxPaye ? "checked" : ""}></label>
           <label class="settings-field"><span><strong>Pension</strong><small>NSSF</small></span><input name="taxNssf" type="checkbox" ${settings.taxNssf ? "checked" : ""}></label>
@@ -6223,12 +6223,35 @@ function showPage(page) {
   `;
 }
 
+// Where each link into Settings lands: the tab, the phone screen and its title,
+// the part to highlight, and the control to focus.
 const settingsActionRoutes = {
-  payday: ["currency", "", "Payday"],
-  backups: ["backups", "", "Backups & downloads"],
-  security: ["privacy", "security", "Session & passkeys"],
-  reminders: ["privacy", "reminders", "Nudges"]
+  profile: ["profile", "", "Profile"],
+  payday: ["currency", "", "Payday", "#payday-settings", '[name="paydayAnchorDay"]'],
+  tax: ["currency", "", "Currency & tax", "#tax-settings", '[name="taxPaye"]'],
+  accent: ["appearance", "", "Appearance", ".settings-accent-field", "[data-accent-choice].is-selected"],
+  backups: ["backups", "", "Backups & downloads", ".settings-downloads"],
+  security: ["privacy", "security", "Session & passkeys", "#autolock-settings"],
+  autolock: ["privacy", "security", "Session & passkeys", "[data-autolock-field]", "#lock-timeout-minutes"],
+  shield: ["privacy", "security", "Session & passkeys", "[data-shield-field]", '[name="privacyShield"]'],
+  reminders: ["privacy", "reminders", "Nudges", '.settings-panel[data-settings-section="reminders"]'],
+  data: ["privacy", "danger", "Reset or delete data", ".settings-danger-zone"]
 };
+function revealSetting(action) {
+  const [, , , area, control] = settingsActionRoutes[action];
+  const target = area && content.querySelector(area);
+  if (!target) return;
+  // On phones most Settings cards start closed.
+  const card = target.closest(".card-is-collapsed");
+  if (card) toggleInformationCard(card, true);
+  const still = getStoredSettings().reduceMotion || window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+  target.scrollIntoView({ behavior: still ? "auto" : "smooth", block: target.offsetHeight > window.innerHeight * .7 ? "start" : "center" });
+  const focusTarget = control ? content.querySelector(control) : target;
+  if (!control && !target.hasAttribute("tabindex")) target.tabIndex = -1;
+  focusTarget?.focus({ preventScroll: true });
+  target.classList.add("is-highlighted");
+  window.setTimeout(() => target.classList.remove("is-highlighted"), 2400);
+}
 
 function navigateToAction(page, action = "") {
   if (page === "Power-Up") activePowerTab = action === "budget" || action === "spending" || action === "add-budget" ? "budget" : "income";
@@ -6269,14 +6292,7 @@ function navigateToAction(page, action = "") {
       }
       return;
     }
-    if (page === "Settings" && action === "payday") {
-      const card = content.querySelector("#payday-settings");
-      const field = card?.querySelector('[name="paydayAnchorDay"]');
-      card?.scrollIntoView({ behavior: window.matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth", block: "center" });
-      field?.focus({ preventScroll: true });
-      card?.classList.add("is-highlighted");
-      window.setTimeout(() => card?.classList.remove("is-highlighted"), 2400);
-    }
+    if (page === "Settings" && settingsActionRoutes[action]) revealSetting(action);
   });
 }
 
@@ -7572,17 +7588,7 @@ function showAutoLockNudge() {
       try { appStorage.setItem(settingsStorageKey, JSON.stringify(current)); } catch { showToast("Couldn’t save that preference. Please try again."); }
     }
     dialog.remove();
-    if (goToSettings) {
-      activeSettingsTab = "privacy";
-      showPage("Settings");
-      window.requestAnimationFrame(() => window.requestAnimationFrame(() => {
-        const section = document.querySelector("#autolock-settings");
-        const field = document.querySelector("#lock-timeout-minutes");
-        section?.scrollIntoView({ block: "start", behavior: "smooth" });
-        section?.focus({ preventScroll: true });
-        field?.focus({ preventScroll: true });
-      }));
-    }
+    if (goToSettings) navigateToAction("Settings", "autolock");
   }, { once: true });
   dialog.showModal();
   dialog.querySelector(".inventory-submit").focus();
@@ -8151,8 +8157,7 @@ function showPinRecovery() {
       recordSecurityAudit("Reset inactivity PIN after account password verification");
       close();
       applyStoredSettings();
-      activeSettingsTab = "privacy";
-      showPage("Settings");
+      navigateToAction("Settings", "autolock");
       scheduleAutoLock();
       showToast("Your inactivity PIN has been reset.");
     } catch (error) {
@@ -9092,8 +9097,7 @@ function handleMenuChoice(action) {
     return;
   }
   if (action === "profile") {
-    activeSettingsTab = "profile";
-    showPage("Settings");
+    navigateToAction("Settings", "profile");
     return;
   }
   if (action === "settings") {
@@ -10235,8 +10239,7 @@ document.addEventListener("click", event => {
     return;
   }
   if (button.matches(".profile-button")) {
-    activeSettingsTab = "profile";
-    showPage("Settings");
+    navigateToAction("Settings", "profile");
     return;
   }
   if (button.matches(".sign-out-button")) {
@@ -10919,7 +10922,7 @@ const scriptedHelpTopics = [
   { id: "quick-overview", question: "What do the Quick Overview cards show?", keywords: ["quick overview", "overview cards", "income card", "expenses card", "savings card", "dashboard cards"], answer: "Quick Overview shows this month’s income outlook, recorded expenses, and the cash left after expenses (shown as Savings). Each card includes a comparison with the previous month. The See All button opens Stats for more detail.", page: "Dashboard", pageLabel: "Go to Dashboard", followUps: ["recent-activity", "budget", "reports"] },
   { id: "recent-activity", question: "Why does Recent Activity show a time?", keywords: ["recent activity", "date and time", "activity time", "timestamp", "48 hours"], answer: "Recent Activity lists expected and received income along with recorded expenses. Entries with a saved recording time show their date and time for the first 48 hours; older entries show only the month and day. Older records created before recording times were saved may not have an original time to display.", page: "Dashboard", pageLabel: "Go to Dashboard", followUps: ["quick-overview", "privacy-shield"] },
   { id: "privacy-shield", question: "Where is Privacy Shield?", keywords: ["privacy shield", "hide net worth", "mask amount", "hide amounts", "net worth privacy"], answer: "Use the eye control on the Net Worth card to hide or reveal its amount. You can also use the configured keyboard shortcut; its setting is in Settings. The shield is attached to the Net Worth card.", page: "Dashboard", pageLabel: "Go to Dashboard", followUps: ["privacy", "accent"] },
-  { id: "accent", question: "How do I change the accent color?", keywords: ["accent color", "accent colour", "change accent", "accent theme", "accent"], answer: "Open Settings and change Accent color under preferences. The selected accent updates the dashboard cards, icons, navbar, and other highlighted controls. Available choices include Growth, Trust, Royal, Terracotta, Blush, and Silverstone.", page: "Settings", pageLabel: "Go to Settings", followUps: ["privacy-shield", "quick-overview"] },
+  { id: "accent", question: "How do I change the accent color?", keywords: ["accent color", "accent colour", "change accent", "accent theme", "accent"], answer: "Open Settings and change Accent color under preferences. The selected accent updates the dashboard cards, icons, navbar, and other highlighted controls. Available choices include Growth, Trust, Royal, Terracotta, Blush, and Silverstone.", page: "Settings:accent", pageLabel: "Go to Settings", followUps: ["privacy-shield", "quick-overview"] },
   { id: "mobile-navigation", question: "How does phone navigation work?", keywords: ["mobile navbar", "mobile navigation", "phone navigation", "bottom navigation", "phone menu"], answer: "On a phone, use the bottom navigation for Home, Inventory, Power-Up, and Quests. Open More for Stats, Achievements, Contact, and Settings. The top bar stays pinned while you scroll.", page: "Dashboard", pageLabel: "Go to Dashboard", followUps: ["quick-overview", "accent"] },
   { id: "start", question: "How do I get started?", keywords: ["start", "getting started", "begin", "setup", "set up"], answer: "Welcome! To get a useful overview, add your income, recurring budget, assets, and debts. You can update these details whenever things change.", page: "Inventory", pageLabel: "Go to Inventory", followUps: ["budget", "emergency", "reports"] },
   { id: "budget", question: "How does the budget suggestion work?", keywords: ["budget", "split", "55", "allocation", "income rule"], answer: "The suggested monthly plan sets aside up to 55% for essentials, 10% for debt repayment or investing, 15% for short-term goals, 15% for long-term goals, and 5% for everyday spending. It uses your take-home pay. If essentials are over the suggested limit, you’ll see ideas for bringing the plan back into balance.", page: "Power-Up", pageLabel: "Go to Power-Up", followUps: ["emergency", "rent", "goals"] },
@@ -10927,9 +10930,9 @@ const scriptedHelpTopics = [
   { id: "rent", question: "What is the rent limit?", keywords: ["rent", "annual rent", "two months", "2 months"], answer: "As a planning guideline, aim to keep a year’s rent at or below two months of your total monthly net salary. This can help keep housing costs within a manageable range.", page: "Power-Up", pageLabel: "Go to Power-Up", followUps: ["budget", "emergency"] },
   { id: "goals", question: "How are goals prioritized?", keywords: ["goal", "goals", "priority", "short term", "long term", "quest"], answer: "Short-term goals are for plans you expect to reach within three years. Long-term goals are for five years or more. If several goals share a budget, their portions are divided in proportion to their priority.", page: "Quests", pageLabel: "Go to Quests", followUps: ["emergency", "budget"] },
   { id: "assets", question: "How are my assets projected to grow?", keywords: ["asset", "assets", "growth", "return", "yield", "interest", "tax", "withholding", "sacco", "bond"], answer: "Your growth estimate is based on the rates and details entered for each asset, and is calculated daily. When you withdraw, withholding tax applies to the earnings portion: 10% for SACCO returns, 15% for Treasury Bonds and Treasury Bills, and 0% for Infrastructure Bonds.", page: "Inventory", pageLabel: "Go to Inventory", followUps: ["reports", "privacy"] },
-  { id: "payday", question: "Where can I change my payday?", keywords: ["payday", "pay day", "salary date", "pay date", "cycle", "salary"], answer: "You can update your payday and cycle anchor in Settings. Choose the date your income usually arrives so your monthly plan follows your pay cycle.", page: "Settings", pageLabel: "Go to Settings", followUps: ["start", "privacy"] },
-  { id: "reports", question: "Where are downloads and my summary?", keywords: ["download", "downloads", "summary", "pdf", "report", "export"], answer: "In Settings, open Downloads to choose a report or data export. Your summary report can also include suggestions based on the financial information you’ve entered.", page: "Settings", pageLabel: "Go to Downloads in Settings", followUps: ["budget", "privacy"] },
-  { id: "privacy", question: "How does my data stay private?", keywords: ["privacy", "data", "security", "account", "sync", "backup", "delete"], answer: "Your information is used to show your financial overview and related suggestions. Keep your sign-in details private. You can review the account, backup, and export options available to you in Settings.", page: "Settings", pageLabel: "Go to Settings", followUps: ["reports", "payday"] }
+  { id: "payday", question: "Where can I change my payday?", keywords: ["payday", "pay day", "salary date", "pay date", "cycle", "salary"], answer: "You can update your payday and cycle anchor in Settings. Choose the date your income usually arrives so your monthly plan follows your pay cycle.", page: "Settings:payday", pageLabel: "Go to Settings", followUps: ["start", "privacy"] },
+  { id: "reports", question: "Where are downloads and my summary?", keywords: ["download", "downloads", "summary", "pdf", "report", "export"], answer: "In Settings, open Downloads to choose a report or data export. Your summary report can also include suggestions based on the financial information you’ve entered.", page: "Settings:backups", pageLabel: "Go to Downloads in Settings", followUps: ["budget", "privacy"] },
+  { id: "privacy", question: "How does my data stay private?", keywords: ["privacy", "data", "security", "account", "sync", "backup", "delete"], answer: "Your information is used to show your financial overview and related suggestions. Keep your sign-in details private. You can review the account, backup, and export options available to you in Settings.", page: "Settings:security", pageLabel: "Go to Settings", followUps: ["reports", "payday"] }
 ];
 let helpChatOpen = false;
 const helpChatHistory = [{ role: "assistant", text: "Hello! Welcome to NetraOS. I can explain your Quick Overview, Recent Activity dates, accent colors, Privacy Shield, budgeting, savings goals, assets, settings, and reports. What would you like to know?", followUps: ["quick-overview", "recent-activity", "privacy-shield", "accent", "mobile-navigation", "budget"] }];
@@ -10991,7 +10994,7 @@ document.addEventListener("click", event => {
   }
   const pageButton = event.target.closest("[data-help-chat-page]");
   if (pageButton) {
-    showPage(pageButton.dataset.helpChatPage);
+    navigateToAction(...pageButton.dataset.helpChatPage.split(":"));
     helpChatOpen = false;
     renderHelpChat();
   }

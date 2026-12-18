@@ -16519,6 +16519,10 @@ html body .app-shell.app-shell .settings-page .settings-payday-hint { color: var
 @keyframes paydayPulse { 0%, 100% { box-shadow: 0 0 0 0 transparent; } 50% { box-shadow: 0 0 0 5px color-mix(in srgb, var(--green) 35%, transparent); } }
 html body .app-shell.app-shell .settings-page .settings-payday-panel.is-highlighted { border-color: var(--green) !important; animation: paydayPulse 1.2s ease 2; }
 .app-shell.reduce-motion .settings-payday-panel.is-highlighted { animation: none; }
+/* The setting a pop-up or help link just opened */
+html body .app-shell.app-shell .settings-page .is-highlighted:not(.settings-payday-panel) { border-radius: 14px; outline: 2px solid var(--green); outline-offset: 4px; animation: paydayPulse 1.2s ease 2; }
+html body .app-shell.app-shell.reduce-motion .settings-page .is-highlighted { animation: none; }
+@media (prefers-reduced-motion: reduce) { html body .app-shell.app-shell .settings-page .is-highlighted { animation: none; } }
 
 /* ===== Corrections: switch alignment, phone dark background, photo fit, shared dropdown, tax layout (Nov 2026) ===== */
 
